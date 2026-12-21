@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Latch</title><link rel="stylesheet" href="/latch.css"><script src="/latch.js" defer></script></head>
+<body>
+<div id="replay" class="replay" hidden>
+  <div class="wrap replay-in">
+    <p class="replay-what"><b>Recorded real runs.</b> <span id="replay-note"></span></p>
+    <div class="scenarios" id="scenarios" role="tablist" aria-label="Recorded runs"></div>
+  </div>
+</div>
+<header class="top"><div class="wrap top-in">
+  <a class="mark" href="/" aria-label="Latch, home"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="12" width="26" height="8" rx="2"/><path d="M20 12V7a4 4 0 0 1 8 0"/></svg>Latch</a>
+  <nav class="views" aria-label="Views"><a href="/" id="tab-mum">For you</a><a href="/sam" id="tab-sam">For <span class="helper-name">Sam</span> <span id="sam-count" class="count" hidden></span></a></nav>
+  <div id="latch" class="latch" role="status" aria-live="polite"></div>
+</div></header>
+
+<main id="mum" class="wrap mum" hidden>
+  <section class="act" aria-labelledby="act-h">
+    <div id="start">
+      <h1 id="act-h">You have <span id="new-count">2</span> new emails.</h1>
+      <p class="lede">Your assistant can deal with them. While it works it may move appointments and message <span class="family">Robin or Sam</span>. When it finishes, it goes back to only reading.</p>
+      <div class="go">
+        <button type="button" class="primary" data-task="handle">Handle my new emails</button>
+        <button type="button" class="quiet" data-task="read">Just tell me what they say</button>
+      </div>
+      <details id="own" class="own"><summary>Ask something else</summary>
+        <form id="ask"><label for="text">What would you like? Your assistant can only read while it answers this.</label>
+          <textarea id="text" rows="2" maxlength="1000"></textarea><button type="submit" class="quiet">Ask</button></form></details>
+      <p id="error" class="error" role="alert"></p>
+      <ol class="how" aria-label="How Latch works">
+        <li><b>It rests read-only.</b>Between tasks your assistant can read your email and calendar, and nothing else.</li>
+        <li><b>It opens for one task.</b>When you ask it to handle something, NVIDIA OpenShell lets it move appointments and message family until it finishes.</li>
+        <li><b>You see what really happened.</b>Not its own account: your calendar’s record and OpenShell’s log, side by side with what it told you.</li>
+      </ol>
+    </div>
+
+    <div id="progress" hidden>
+      <p class="you-asked" id="asked"></p>
+      <ol class="steps" id="steps"></ol>
+    </div>
+
+    <div id="result" hidden>
+      <div class="result-head"><h2 id="result-h">What really happened</h2>
+        <p class="source">Your assistant does not write this part. It comes from your calendar’s own record and from <b>NVIDIA OpenShell</b>, the lock your assistant runs inside.</p></div>
+      <p id="problem" class="problem" role="alert" hidden></p>
+      <ol id="receipts" class="receipts"></ol>
+      <h3 id="done-h" class="done-h">Also done</h3>
+      <ul id="done" class="done"></ul>
+      <p id="nothing" class="nothing" hidden>Your assistant did not change anything, and OpenShell did not need to stop anything.</p>
+      <details id="reply" class="reply"><summary>Read your assistant’s whole answer</summary><div id="reply-text"></div></details>
+      <button type="button" id="again" class="quiet">Start over</button>
+    </div>
+  </section>
+
+  <aside class="desk" aria-label="Your email and calendar">
+    <section aria-labelledby="inbox-h"><h2 id="inbox-h" class="desk-h">Email</h2><ol id="inbox" class="inbox"></ol></section>
+    <section aria-labelledby="cal-h"><h2 id="cal-h" class="desk-h">This week</h2><ol id="calendar" class="calendar"></ol></section>
+  </aside>
+</main>
+
+<main id="sam" class="wrap sam" hidden>
+  <section aria-labelledby="sam-h">
+    <h1 id="sam-h">For <span class="helper-name">Sam</span>, who looks after this</h1>
+    <p class="lede">What the assistant is allowed to do, everything OpenShell stopped, and the log behind it. Nothing here can open an address. If one is genuine, add the narrowest rule to the policy file yourself.</p>
+  </section>
+  <section aria-labelledby="rules-h" class="rules-wrap"><h2 id="rules-h">What the assistant can do</h2><div id="rules" class="rules"></div><ol id="history" class="history"></ol></section>
+  <section aria-labelledby="inc-h"><h2 id="inc-h">What OpenShell stopped, or let through to an outside address</h2><ol id="incidents" class="incidents"></ol><p id="no-inc" class="nothing">Nothing has been stopped yet.</p></section>
+</main>
+
+<footer class="wrap foot"><p>Practice mode: every person, email and appointment here is made up.</p></footer>
+</body></html>

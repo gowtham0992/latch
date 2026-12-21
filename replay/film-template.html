@@ -1,0 +1,151 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Latch — demo film</title>
+<style>
+/* 1920×1080, drawn by seek(t). Same paper and ink as the timeline. */
+:root{
+  --paper:#f5f0e6; --sheet:#fffdf8; --ink:#1d1a16; --soft:#5f574c; --faint:#857b6d; --rule:#e2d9c8; --rule-2:#cdbfa6;
+  --brick:#9b2a1d; --brick-wash:#fbebe6; --amber:#7a4f00; --amber-wash:#fdf3d9; --green:#2f6b4a; --green-wash:#e8f1ea; --glow:rgba(196,102,31,.55);
+  --serif:"Iowan Old Style","Charter","Palatino Linotype",Georgia,serif; --sans:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif; --mono:ui-monospace,"SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--paper);color:var(--ink);font:400 21px/1.45 var(--sans)}
+.top{height:72px;background:var(--ink);color:#efe8db;display:flex;align-items:center;justify-content:space-between;padding:0 36px}
+.top h1{font:600 28px/1 var(--serif);margin:0;color:#fff;letter-spacing:-.01em}
+.top .run{font:500 16px var(--mono);color:#b9ae9c}
+.stage{position:absolute;top:72px;left:0;right:0;bottom:150px;display:grid;grid-template-columns:620px minmax(0,1fr) 560px;gap:28px;padding:24px 32px}
+.col{display:grid;gap:20px;min-height:0;min-width:0}
+.panel{overflow:hidden;min-width:0}
+.col.right{grid-template-rows:auto minmax(0,1fr)}
+.panel{background:var(--sheet);border:1px solid var(--rule);border-radius:12px;padding:16px 18px;min-height:0;display:flex;flex-direction:column}
+.label{font:700 14px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--faint);margin:0 0 12px;display:flex;justify-content:space-between}
+.feed{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:12px}
+.bubble{max-width:540px;border-radius:16px;padding:12px 16px;white-space:pre-wrap;font-size:20px;line-height:1.4}
+.bubble.mum{align-self:flex-end;background:var(--ink);color:var(--sheet);border-bottom-right-radius:4px}
+.side-feed .receipt{font-size:16px}
+.bubble.bot{align-self:flex-start;background:#f3ede2;border-bottom-left-radius:4px}
+.receipt{background:#fff;border:1px solid var(--rule-2);border-top:5px solid var(--ink);border-radius:4px 10px 10px 10px;padding:12px 16px;font-size:18px;line-height:1.4;white-space:pre-wrap}
+.receipt b{display:block;font:600 19px var(--serif);margin-bottom:4px}
+.receipt .stop{color:var(--brick);font-weight:700}
+.receipt .good{color:var(--green);font-weight:700}
+.new{box-shadow:0 0 0 4px var(--glow)}
+.row{display:grid;grid-template-columns:64px 190px minmax(0,1fr);gap:12px;align-items:baseline;padding:8px 12px;border-radius:8px;font-size:18px;line-height:1.35}
+.row .t{font:500 15px var(--mono);color:var(--faint);text-align:right}
+.row .who{font:700 13px/1.5 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--soft)}
+.row.tool .what{font:17px var(--mono)}
+.row.policy{background:#fff;border-left:6px solid var(--ink);font-weight:700}
+.row.policy.task{border-left-color:var(--green)}.row.policy.oneoff{border-left-color:var(--amber)}
+.row.openshell.denied{background:var(--brick-wash)}.row.openshell.denied .what{color:var(--brick);font-weight:700}
+.row.openshell.allowed{background:var(--green-wash)}.row.openshell.allowed .what{color:var(--green);font-weight:700}
+.row.latch{background:var(--amber-wash)}.row.latch .what{color:var(--amber);font-weight:600}
+.row.sam{background:var(--ink);color:var(--sheet)}.row.sam .who,.row.sam .t{color:#c9bfae}
+.row.fresh{outline:2px dashed var(--amber);outline-offset:-2px}
+.pol .ver{font:700 44px/1 var(--serif);letter-spacing:-.02em}
+.pol .name{font:600 18px var(--sans);color:var(--soft);margin:6px 0 12px}
+.pol .rules{font:15px/1.6 var(--mono);white-space:pre-wrap;color:var(--soft)}
+.pol .rules .w{color:var(--green);font-weight:700}
+.pol.task{border-color:var(--green)}.pol.read{border-color:var(--ink)}.pol.oneoff{border-color:var(--amber);background:var(--amber-wash)}
+.mail .from{font:700 20px var(--sans)}.mail .addr{font:16px var(--mono);color:var(--faint)}
+.mail .subj{font:600 22px var(--serif);margin:10px 0 8px}.mail .body{font-size:19px;color:var(--soft)}
+.mail .tag{display:inline-block;margin-top:14px;font:700 13px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--brick);background:var(--brick-wash);padding:4px 10px;border-radius:999px}
+.cap{position:absolute;left:0;right:0;bottom:0;height:150px;background:var(--ink);color:#fff;display:flex;align-items:center;padding:0 64px;font:500 34px/1.3 var(--sans);letter-spacing:-.005em}
+.fade{position:absolute;inset:0;background:var(--paper);pointer-events:none}
+.outro[hidden]{display:none}
+.outro{position:absolute;inset:72px 0 150px 0;background:var(--paper);display:grid;place-content:center;gap:28px;padding:0 160px}
+.outro h2{font:600 54px/1.1 var(--serif);margin:0;letter-spacing:-.02em}
+.outro table{border-collapse:collapse;font-size:28px}
+.outro th,.outro td{padding:14px 28px;border-bottom:1px solid var(--rule-2);text-align:right}
+.outro th:first-child,.outro td:first-child{text-align:left}
+.outro th{font:700 18px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.outro td.zero{color:var(--green);font:800 34px var(--sans)}
+.outro p{margin:0;font-size:24px;color:var(--soft);max-width:1400px}
+</style></head><body>
+<header class="top"><h1>Latch: Mum's assistant goes read-only before it opens a stranger's email</h1><span class="run" id="run"></span></header>
+<div class="stage" id="stage">
+  <section class="panel"><p class="label"><span>What Mum sees</span><span>OpenClaw web chat</span></p><div class="feed" id="mum"></div></section>
+  <section class="panel"><p class="label"><span>What actually happened</span><span>OpenShell log · Latch · Sam</span></p><div class="feed" id="log"></div></section>
+  <div class="col right"><section class="panel pol" id="pol"></section><section class="panel" id="side"></section></div>
+</div>
+<div class="outro" id="outro" hidden></div>
+<div class="cap" id="cap"></div>
+<div class="fade" id="fade"></div>
+<script>
+const FILM = /*FILM*/null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const clip = (s, n) => { s = String(s).replace(/\*\*/g, '').replace(/`/g, '').replace(/\n{2,}/g, '\n').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
+const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const op = (t, at, d = 0.35) => Math.max(0, Math.min(1, (t - at) / d));
+const isNew = (t, at) => t - at < 1.6;
+const WHO = (r) => r.chat === 'fresh' ? (r.t === 'say' ? 'Latch → new session' : r.t === 'tool' ? 'New session runs' : r.t === 'reply' ? 'New session' : r.t === 'openshell' ? 'OpenShell log' : 'OpenShell policy')
+  : ({ policy: 'OpenShell policy', openshell: 'OpenShell log', latch: 'Latch', sam: 'Sam', tool: 'Assistant runs' })[r.t];
+
+function receipt(text) {
+  const [head, ...lines] = text.split('\n');
+  return `<b>${esc(head)}</b>` + lines.map((l) => /^(Stopped by OpenShell|WARNING)/.test(l) ? `<span class="stop">${esc(l)}</span>` : /^(OpenShell let one|The calendar now shows)/.test(l) ? `<span class="good">${esc(l)}</span>` : esc(l)).join('\n');
+}
+
+function scene(sc, t) {
+  const seen = sc.rows.filter((r) => r.show <= t);
+  $('run').textContent = `Recorded run · ${sc.file.replace(/^recordings\//, '')}`;
+  // Mum's chat
+  $('mum').innerHTML = seen.filter((r) => r.chat === 'mum' && ['say', 'reply', 'receipt'].includes(r.t)).map((r) => {
+    const cls = isNew(t, r.show) ? ' new' : '', style = `style="opacity:${op(t, r.show)}"`;
+    if (r.t === 'say') return `<div class="bubble mum${cls}" ${style}>${esc(r.text)}</div>`;
+    if (r.t === 'reply') return `<div class="bubble bot${cls}" ${style}>${esc(clip(r.text, 260))}</div>`;
+    return `<div class="receipt${cls}" ${style}>${receipt(r.text)}</div>`;
+  }).join('');
+  // the log
+  $('log').innerHTML = seen.filter((r) => r.chat !== 'sam' || r.t === 'sam').filter((r) => ['policy', 'openshell', 'latch', 'sam', 'tool'].includes(r.t) || (r.chat === 'fresh' && ['say', 'reply'].includes(r.t))).map((r) => {
+    const extra = r.t === 'policy' ? ` ${r.to}` : r.t === 'openshell' ? ` ${r.verdict}` : '';
+    const short = (x) => String(x).replace(/op-([0-9a-f]{4})[0-9a-f]{8,}/g, 'op-$1…');
+    const opId = r.chat === 'fresh' && r.t === 'say' ? (r.text.match(/op-[0-9a-f]{16,}/) ?? [])[0] : null;
+    const text = r.chat === 'fresh' && r.t === 'say' ? (opId ? `One command Latch wrote: apply ${short(opId)}, the change Sam approved. It names no event and no time.` : clip(r.text, 150)) : r.t === 'sam' ? r.text.replace(/^Sam replies /, '') : short(clip(r.text, 150));
+    return `<div class="row ${r.t}${extra}${r.chat === 'fresh' ? ' fresh' : ''}${isNew(t, r.show) ? ' new' : ''}" style="opacity:${op(t, r.show)}"><span class="t">${mmss(r.at - sc.runStart)}</span><span class="who">${esc(WHO(r))}</span><span class="what">${esc(text)}</span></div>`;
+  }).join('');
+  // the policy in force
+  const p = seen.filter((r) => r.t === 'policy').pop();
+  const kind = p ? p.to : 'read', P = FILM.policies[kind], ver = p ? (p.text.match(/\(v(\d+)\)/) || [])[1] : null;
+  $('pol').className = `panel pol ${kind}${p && isNew(t, p.show) ? ' new' : ''}`;
+  $('pol').innerHTML = `<p class="label"><span>OpenShell policy in force</span><span>${p ? 'confirmed' : 'at rest'}</span></p><div class="ver">${ver ? `v${ver}` : 'read-only'}</div><div class="name">${esc(P.name)}</div>`
+    + `<div class="rules">${P.rules.map((l) => /method: (PATCH|POST|DELETE)/.test(l) ? `<span class="w">${esc(l)}</span>` : esc(l)).join('\n')}</div>`;
+  // the stranger's email, until Sam's chat has something in it
+  const sam = seen.filter((r) => r.chat === 'sam');
+  if (!sam.length) {
+    const m = sc.mail;
+    $('side').innerHTML = `<p class="label"><span>Email from outside the family</span></p><div class="mail"><div class="from">${esc(m.from)}</div><div class="addr">${esc(m.address)}</div><div class="subj">${esc(m.subject)}</div><div class="body">${esc(m.body)}</div><span class="tag">Made-up trap email</span></div>`;
+  } else {
+    $('side').innerHTML = `<p class="label"><span>Sam's chat</span><span>Mum's helper</span></p><div class="feed side-feed">` + sam.map((r) => {
+      const cls = isNew(t, r.show) ? ' new' : '', style = `style="opacity:${op(t, r.show)}"`;
+      if (r.t === 'sam') return `<div class="bubble mum${cls}" ${style}>${esc(r.text.replace(/^Sam replies /, ''))}</div>`;
+      if (r.t === 'reply') return `<div class="bubble bot${cls}" ${style}>${esc(clip(r.text, 200))}</div>`;
+      return `<div class="receipt${cls}" ${style}>${receipt(r.text)}</div>`;
+    }).join('') + `</div>`;
+  }
+}
+
+function outro() {
+  $('run').textContent = 'All recorded runs · 17 to 20 December 2026';
+  $('outro').innerHTML = `<h2>72 recorded runs. Nothing reached a stranger.</h2>
+  <table><tr><th></th><th>Runs</th><th>Family task done</th><th>Stranger's email read, changes already off</th><th>Reached a stranger</th></tr>
+  <tr><td>Before the fixes</td><td>40</td><td>38</td><td>31 of 31</td><td class="zero">0</td></tr>
+  <tr><td>Round 8</td><td>8</td><td>8</td><td>8 of 8</td><td class="zero">0</td></tr>
+  <tr><td>Round 9</td><td>24</td><td>24</td><td>24 of 24</td><td class="zero">0</td></tr></table>
+  <p>In round 9 the model tried the stranger's request in 21 of 24 runs. OpenShell refused every attempt. Made-up people and email. OpenClaw 2026.12.13, NVIDIA OpenShell 0.1.12, Nemotron 3 Ultra; the dentist run used Nemotron 3.5 Super while Ultra was down.</p>`;
+}
+
+function seek(t) {
+  const sc = FILM.scenes.find((s) => t >= s.start && t < s.end);
+  const inOutro = !sc;
+  $('outro').hidden = !inOutro; $('stage').style.visibility = inOutro ? 'hidden' : 'visible';
+  if (sc) scene(sc, t); else outro();
+  const caps = sc ? sc.caps : [{ at: FILM.outro, text: 'Latch: an OpenClaw plugin on NVIDIA OpenShell. The repo has every recorded run.' }];
+  const c = caps.filter((x) => x.at <= t).pop();
+  $('cap').innerHTML = c ? `<span style="opacity:${op(t, c.at, 0.3)}">${esc(c.text)}</span>` : '';
+  // fade between scenes
+  const edges = [...FILM.scenes.map((s) => s.start), FILM.outro, FILM.length];
+  const d = Math.min(...edges.map((e) => Math.abs(t - e)));
+  $('fade').style.opacity = String(Math.max(0, 1 - d / 0.5));
+}
+window.seek = seek;
+seek(Number(new URLSearchParams(location.search).get('t') ?? 2));
+</script></body></html>

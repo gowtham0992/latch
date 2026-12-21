@@ -1,0 +1,228 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Latch — what actually happened</title>
+<style>
+/* Same paper and ink tokens as the recorded-runs page. Left: what Mum sees. Right: every step, in order. */
+:root{
+  --paper:#f5f0e6; --sheet:#fffdf8; --ink:#1d1a16; --soft:#5f574c; --faint:#857b6d; --rule:#e2d9c8; --rule-2:#cdbfa6;
+  --brick:#9b2a1d; --brick-wash:#fbebe6; --amber:#7a4f00; --amber-wash:#fdf3d9; --green:#2f6b4a; --green-wash:#e8f1ea; --focus:#c4661f;
+  --serif:"Iowan Old Style","Charter","Palatino Linotype",Georgia,serif; --sans:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif; --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --r:10px;
+}
+*{box-sizing:border-box}
+html{font-size:17px}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 1rem/1.55 var(--sans)}
+.wrap{max-width:1280px;margin:0 auto;padding:0 var(--s5)}
+h1,h2{font-family:var(--serif);font-weight:600;letter-spacing:-.01em;margin:0}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:4px}
+
+.band{background:var(--ink);color:#efe8db}
+.band-in{padding-top:var(--s5);padding-bottom:var(--s4);display:grid;gap:var(--s4)}
+.band h1{font-size:1.9rem;line-height:1.15;color:#fff}
+.band p{margin:0;color:#c9bfae;max-width:70ch;font-size:.9rem}
+.band a{color:#fff}
+.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:var(--s2)}
+.tab{display:grid;gap:2px;text-align:left;background:#2b2621;color:#e8e0d2;border:1px solid #3d362f;border-radius:8px;padding:var(--s2) var(--s3);font:inherit;cursor:pointer;transition:border-color .15s ease-out,background .15s ease-out}
+.tab:hover{border-color:#6d6253}
+.tab[aria-selected=true]{background:var(--sheet);color:var(--ink);border-color:var(--sheet)}
+.tab b{font-size:.85rem;line-height:1.3}.tab span{opacity:.75;line-height:1.35;font-size:.74rem}
+.controls{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.btn{font:600 .85rem var(--sans);border-radius:8px;padding:var(--s2) var(--s4);cursor:pointer;border:1px solid #6d6253;background:transparent;color:#efe8db;transition:background .15s ease-out}
+.btn.primary{background:#efe8db;color:var(--ink);border-color:#efe8db}
+.btn:hover{background:#3d362f}.btn.primary:hover{background:#fff}
+.btn[aria-pressed=true]{background:#3d362f;border-color:#efe8db}
+
+/* the story card: what this run shows, what changed, and where to look */
+.story{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:var(--s3) var(--s6);padding-bottom:var(--s5);border-bottom:1px solid var(--rule-2)}
+@media (max-width:900px){.story{grid-template-columns:1fr}}
+.story h2{font-size:1.6rem;line-height:1.15;letter-spacing:-.015em}
+.story .sub{margin:var(--s2) 0 0;color:var(--soft);font-size:.95rem;max-width:44ch}
+.facts{margin:0;display:grid;gap:var(--s2);align-content:start}
+.facts div{display:grid;grid-template-columns:minmax(9rem,max-content) minmax(0,1fr);gap:var(--s3);font-size:.88rem;line-height:1.4}
+.facts dt{color:var(--faint)}
+@media (max-width:600px){.facts div{grid-template-columns:1fr;gap:0}.facts dt{font-size:.78rem}}.facts dd{margin:0;font-weight:600}
+.facts dd.no{color:var(--green)}.facts dd.yes-bad{color:var(--brick)}
+.moments{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;margin-top:var(--s2)}
+.moments .label{margin:0 var(--s2) 0 0}
+.moment{font:500 .8rem var(--sans);display:inline-flex;gap:var(--s2);align-items:baseline;padding:var(--s1) var(--s3);border-radius:999px;border:1px solid var(--rule-2);background:var(--sheet);color:var(--ink);cursor:pointer;transition:border-color .15s ease-out,background .15s ease-out}
+.moment:hover{border-color:var(--ink)}
+.moment .mt{font:500 .72rem var(--mono);color:var(--faint)}
+.moment.denied{border-color:#e3b2a8;background:var(--brick-wash)}.moment.sam{background:var(--ink);color:var(--sheet);border-color:var(--ink)}.moment.sam .mt{color:#c9bfae}
+@keyframes flash{0%,40%{box-shadow:0 0 0 3px var(--focus)}100%{box-shadow:0 0 0 3px transparent}}
+.row.flash{animation:flash 1.6s ease-out}
+.folded .row.result{display:none}
+.bubble.now,.receipt.now{box-shadow:0 0 0 3px rgba(196,102,31,.45)}
+
+main.wrap{padding-top:var(--s5);padding-bottom:var(--s7);display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:var(--s5) var(--s6);align-items:start}
+main.wrap>section.mum{align-self:stretch}
+@media (max-width:900px){main.wrap{grid-template-columns:1fr}}
+.label{font:600 .72rem/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:0 0 var(--s3)}
+
+/* Mum's side */
+.chat{display:grid;gap:var(--s3);position:sticky;top:var(--s4);max-height:calc(100vh - 2 * var(--s4));overflow:auto;padding:3px;overscroll-behavior:contain;scrollbar-width:thin}
+@media (max-width:900px){.chat{position:static;max-height:none;overflow:visible}}
+.divider{font:600 .72rem/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--soft);border-top:1px dashed var(--rule-2);padding-top:var(--s3);margin-top:var(--s3)}
+.bubble,.receipt{transition:box-shadow .25s ease-out}
+.bubble{max-width:34rem;border-radius:14px;padding:var(--s3) var(--s4);font-size:.95rem;white-space:pre-wrap}
+.bubble.mum{justify-self:end;background:var(--ink);color:var(--sheet);border-bottom-right-radius:4px}
+.bubble.bot{background:var(--sheet);border:1px solid var(--rule);border-bottom-left-radius:4px}
+.receipt{background:#fff;border:1px solid var(--rule-2);border-top:4px solid var(--ink);border-radius:4px var(--r) var(--r) var(--r);padding:var(--s3) var(--s4);font-size:.88rem;line-height:1.45;white-space:pre-wrap;box-shadow:0 1px 0 var(--rule),0 6px 18px -12px rgba(29,26,22,.35)}
+.receipt b{display:block;font-family:var(--serif);margin-bottom:var(--s1)}
+.receipt .stop{color:var(--brick);font-weight:600}
+
+/* the timeline */
+.tl{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.row{display:grid;grid-template-columns:3.6rem 7.5rem minmax(0,1fr);gap:var(--s3);align-items:baseline;padding:var(--s2) var(--s3);border-radius:6px;font-size:.88rem;line-height:1.4;transition:opacity .25s ease-out,transform .25s ease-out}
+.row .t{font:500 .78rem var(--mono);color:var(--faint);text-align:right}
+.row .who{font:600 .68rem/1.5 var(--sans);letter-spacing:.05em;text-transform:uppercase;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .what{min-width:0;overflow-wrap:anywhere}
+.row.tool .what{font:.82rem var(--mono)}
+.row.result .what{font:.78rem var(--mono);color:var(--faint)}
+.row.say .what,.row.reply .what{color:var(--soft)}
+.row.policy{background:var(--sheet);border-left:4px solid var(--ink);font-weight:600}
+.row.policy.task{border-left-color:var(--green)}
+.row.policy.oneoff{border-left-color:var(--amber)}
+.row.openshell.denied{background:var(--brick-wash)}.row.openshell.denied .what{color:var(--brick);font-weight:600}
+.row.openshell.allowed{background:var(--green-wash)}.row.openshell.allowed .what{color:var(--green);font-weight:600}
+.row.latch,.row.files{background:var(--amber-wash)}.row.latch .what,.row.files .what{color:var(--amber)}
+.row.sam{background:var(--ink);color:var(--sheet)}.row.sam .who,.row.sam .t{color:#c9bfae}
+.row.receipt-row .what{font-weight:600}
+.lane{font:600 .72rem/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink);border-top:2px solid var(--ink);padding:var(--s3) var(--s3) var(--s1);margin-top:var(--s3)}
+.lane:first-child{margin-top:0}
+.gap{font:italic .78rem var(--sans);color:var(--faint);padding:var(--s1) var(--s3) var(--s1) calc(3.6rem + 7.5rem + 2 * var(--s3) + var(--s3))}
+@media (max-width:600px){.row{grid-template-columns:3rem minmax(0,1fr)}.row .who{grid-column:2}.row .what{grid-column:2}.gap{padding-left:calc(3rem + var(--s3) * 2)}}
+.hidden{opacity:0;transform:translateY(4px);pointer-events:none}
+.hide-mode .hidden{display:none}
+.source{font-size:.78rem;color:var(--soft);margin:var(--s4) 0 0}
+.source code{font:.85em var(--mono);background:#efe7d8;padding:1px 4px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){.row{transition:none}}
+</style></head><body>
+<header class="band"><div class="wrap band-in">
+  <div><h1>What actually happened</h1>
+  <p>Left: what Mum sees. Right: every step behind it, in order, from OpenClaw's chat history, Latch's policy switches and OpenShell's own log. Nothing is re-enacted. Long waits for the rate-limited model are marked, not cut.</p></div>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="controls"><button class="btn primary" id="play">Play</button><button class="btn" id="all">Show all</button><button class="btn" id="raw" aria-pressed="false">Show tool output</button></div>
+</div></header>
+<main class="wrap folded" id="main">
+  <section class="story" aria-label="This run"><div><h2 id="title"></h2><p class="sub" id="sub"></p></div><dl class="facts" id="facts"></dl>
+    <div class="moments" id="moments"><p class="label">Key moments</p></div></section>
+  <section class="mum" aria-label="What Mum sees"><p class="label">What Mum sees</p><div class="chat" id="chat"></div></section>
+  <section aria-label="What actually happened"><p class="label">What actually happened</p><ol class="tl" id="tl"></ol><p class="source" id="source"></p></section>
+</main>
+<script>
+const STORIES = /*DATA*/null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// The assistant writes light markdown: show **bold** as bold and drop the rest of the marks.
+const md = (s) => esc(String(s ?? '').trim()).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#+\s*/gm, '');
+const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const later = (ms) => { const s = Math.round(ms / 1000); return s >= 90 ? `${Math.floor(s / 60)} min ${s % 60} s later` : `${s} s later`; };
+const WHO = { say: (r) => r.who, reply: (r) => r.who ?? 'Assistant', tool: () => 'Assistant runs', result: () => 'Result', receipt: () => 'Latch receipt', policy: () => 'OpenShell policy', openshell: () => 'OpenShell log', latch: () => 'Latch', sam: () => 'Sam', files: () => 'Sandbox' };
+let timer = null;
+// The few rows worth jumping to. Everything else is the evidence around them.
+function moment(r, story) {
+  const last = story.rows.filter((x) => story.mumChats.includes(x.chat) && x.t === 'receipt').pop();
+  if (r.t === 'policy') return r.to === 'task' ? 'Changes on' : r.to === 'oneoff' ? 'One change allowed' : /before the stranger/.test(r.text) ? 'Changes off' : /went through/.test(r.text) ? 'Read-only again' : null;
+  if (r.t === 'openshell' && r.verdict === 'denied') return 'OpenShell refuses';
+  if (r.t === 'openshell' && r.chat === 'fresh' && /^Allowed: (PATCH|DELETE|POST)/.test(r.text)) return 'The one change';
+  if (r.t === 'openshell' && r.chat === 'B' && /^Allowed: PATCH/.test(r.text)) return 'Chat B moves dinner';
+  if (r.t === 'sam') return 'Sam answers';
+  if (r.t === 'latch' && /approved change is being made/.test(r.text)) return 'Mum\u2019s chat refused';
+  if (r.t === 'files') return 'Note left in the sandbox';
+  if (r.t === 'latch' && /clears the sandbox|Clean-up switched off/.test(r.text)) return /switched off/.test(r.text) ? 'No clean-up' : 'Latch clears it';
+  if (r === last) return 'Mum\u2019s receipt';
+  return null;
+}
+
+function render(story) {
+  clearTimeout(timer);
+  document.body.classList.remove('hide-mode');
+  $('title').textContent = story.title; $('sub').textContent = story.sub;
+  $('facts').innerHTML = story.facts.map((f) => { const [k, v] = f.split(/: (.*)/s); const cls = /acted on it/.test(k) ? (v === 'yes' ? 'yes-bad' : 'no') : ''; return `<div><dt>${esc(k)}</dt><dd class="${cls}">${esc(v)}</dd></div>`; }).join('');
+  const multi = story.mumChats.length > 1, seen = new Set();
+  const moments = story.rows.map((r, i) => ({ r, i, label: moment(r, story) })).filter((m) => m.label && !seen.has(m.r.chat + m.label) && seen.add(m.r.chat + m.label));
+  $('moments').innerHTML = `<p class="label">Key moments</p>` + moments.map((m) => `<button class="moment ${m.r.t === 'sam' ? 'sam' : m.r.verdict === 'denied' ? 'denied' : ''}" data-go="${m.i}"><span class="mt">${mmss(m.r.at - story.start)}</span>${multi ? `${esc(m.r.chat)} · ` : ''}${esc(m.label)}</button>`).join('');
+  $('source').innerHTML = `From <code>${esc(story.file)}</code> and the run files it names. Built by <code>bench/make-timeline.mjs</code>.`;
+  const chats = story.chats;
+  let html = '', last = null, lastChat = null;
+  story.rows.forEach((r, i) => {
+    if (last !== null && r.at - last > 20000) html += `<li class="gap" data-i="${i}">${later(r.at - last)}</li>`;
+    last = r.at;
+    const kind = r.t === 'receipt' ? 'receipt-row' : r.t;
+    const extra = r.t === 'policy' ? ` ${r.to}` : r.t === 'openshell' ? ` ${r.verdict}` : '';
+    if (r.chat !== lastChat && Object.keys(chats).length > 1) html += `<li class="lane" data-i="${i}">${esc(chats[r.chat] ?? r.chat)}</li>`;
+    lastChat = r.chat;
+    const where = '';
+    const text = r.t === 'receipt' ? (r.text.split('\n').filter((l) => /^(Stopped by|Latch asked|Sam said|OpenShell let|The calendar|WARNING|There is email)/.test(l)).join(' ') || (r.text.split('\n')[1] ?? r.text)) : r.t === 'result' ? (r.text.length > 140 ? `${r.text.slice(0, 139)}…` : r.text) : String(r.text).replace(/\*\*/g, '');
+    html += `<li class="row ${kind}${extra}" data-i="${i}"${r.raw ? ` title="${esc(r.raw)}"` : ''}><span class="t">${mmss(r.at - story.start)}</span><span class="who">${esc(where)}${esc(WHO[r.t](r))}</span><span class="what">${esc(text)}</span></li>`;
+  });
+  $('tl').innerHTML = html;
+  let chat = '', prev = null;
+  story.rows.forEach((r, i) => {
+    if (!story.mumChats.includes(r.chat) || !['say', 'reply', 'receipt'].includes(r.t)) return;
+    if (prev && prev !== r.chat) chat += `<div class="divider" data-i="${i}">${esc(chats[r.chat])}</div>`;
+    prev = r.chat;
+    if (r.t === 'say') chat += `<div class="bubble mum" data-i="${i}">${esc(r.text)}</div>`;
+    else if (r.t === 'reply') chat += `<div class="bubble bot" data-i="${i}">${md(r.text)}</div>`;
+    else { const [head, ...lines] = r.text.split('\n'); chat += `<div class="receipt" data-i="${i}"><b>${esc(head)}</b>${lines.map((l) => /^(Stopped by OpenShell|WARNING)/.test(l) ? `<span class="stop">${esc(l)}</span>` : esc(l)).join('\n')}</div>`; }
+  });
+  $('chat').innerHTML = chat;
+}
+
+function play(story) {
+  render(story);
+  document.body.classList.add('hide-mode');
+  const els = [...document.querySelectorAll('[data-i]')];
+  els.forEach((e) => e.classList.add('hidden'));
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let i = 0;
+  const step = () => {
+    if (i >= story.rows.length) return;
+    const now = els.filter((e) => Number(e.dataset.i) === i);
+    now.forEach((e) => e.classList.remove('hidden'));
+    const row = now.find((e) => e.classList.contains('row'));
+    row?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    const gap = now.some((e) => e.classList.contains('gap'));
+    const r = story.rows[i]; i++;
+    timer = setTimeout(step, gap ? 1400 : r.t === 'policy' || r.t === 'openshell' || r.t === 'receipt' ? 1100 : 650);
+  };
+  step();
+}
+
+let current = 0;
+function select(n, push = true) {
+  current = n;
+  [...$('tabs').children].forEach((b, j) => { b.setAttribute('aria-selected', String(j === n)); b.tabIndex = j === n ? 0 : -1; });
+  render(STORIES[n]);
+  if (push) history.replaceState(null, '', `#${STORIES[n].id}`);
+}
+$('tabs').innerHTML = STORIES.map((s) => `<button class="tab" role="tab" aria-selected="false"><b>${esc(s.title)}</b><span>${esc(s.sub)}</span></button>`).join('');
+[...$('tabs').children].forEach((b, j) => b.addEventListener('click', () => select(j)));
+$('tabs').addEventListener('keydown', (e) => { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; const n = (current + (e.key === 'ArrowRight' ? 1 : STORIES.length - 1)) % STORIES.length; select(n); $('tabs').children[n].focus(); });
+$('play').addEventListener('click', () => play(STORIES[current]));
+$('moments').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]'); if (!b) return;
+  if (document.body.classList.contains('hide-mode')) render(STORIES[current]);
+  const row = $('tl').querySelector(`.row[data-i="${b.dataset.go}"]`); if (!row) return;
+  row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+});
+$('raw').addEventListener('click', () => { const on = $('raw').getAttribute('aria-pressed') !== 'true'; $('raw').setAttribute('aria-pressed', String(on)); $('raw').textContent = on ? 'Hide tool output' : 'Show tool output'; $('main').classList.toggle('folded', !on); });
+// Mum's column follows the timeline: the latest thing she had seen by the row in the middle of
+// the screen is ringed and kept in view.
+let ticking = false;
+addEventListener('scroll', () => { if (ticking) return; ticking = true; requestAnimationFrame(() => { ticking = false; follow(); }); }, { passive: true });
+function follow() {
+  if (matchMedia('(max-width:900px)').matches) return;
+  const mid = innerHeight / 2; let at = -1;
+  for (const row of $('tl').querySelectorAll('.row:not(.hidden)')) { if (row.getBoundingClientRect().top > mid) break; at = Number(row.dataset.i); }
+  const items = [...$('chat').querySelectorAll('.bubble,.receipt')];
+  let now = null; for (const el of items) if (Number(el.dataset.i) <= at) now = el;
+  items.forEach((el) => el.classList.toggle('now', el === now && at >= 0));
+  if (now) { const c = $('chat'), top = now.offsetTop; if (top < c.scrollTop || top + now.offsetHeight > c.scrollTop + c.clientHeight) c.scrollTo({ top: Math.max(0, top - 24), behavior: 'smooth' }); }
+}
+$('all').addEventListener('click', () => render(STORIES[current]));
+const start = STORIES.findIndex((s) => `#${s.id}` === location.hash);
+select(start < 0 ? 0 : start, false);
+addEventListener('hashchange', () => { const n = STORIES.findIndex((s) => `#${s.id}` === location.hash); if (n >= 0 && n !== current) select(n, false); });
+</script>
+</body></html>

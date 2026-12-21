@@ -1,0 +1,21 @@
+id: family-home
+display_name: Family home service (mock)
+credentials:
+  - name: home_token
+    env_vars: [HOME_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: Authorization
+discovery:
+  credentials: [home_token]
+endpoints:
+  - host: host.openshell.internal
+    port: 8710
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow: { method: GET, path: /calendar }
+      # Reading only. The password provider's rules apply under every policy, so writes
+      # (moves, messages) live only in the task policy that Latch loads for one task.
+binaries:
+  - /usr/bin/curl

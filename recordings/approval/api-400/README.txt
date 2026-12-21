@@ -1,0 +1,1 @@
+Take started 19 December 10:32 MST. NVIDIA's free API answered every model request with HTTP 400 (OpenClaw: "failoverReason=format"), also with Latch switched off, so the model never ran and no question reached Sam. Kept for the record; not a result.

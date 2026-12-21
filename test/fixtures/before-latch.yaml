@@ -1,0 +1,36 @@
+# A sandbox policy as someone might run it before installing Latch: one policy that lets the
+# assistant read all mail and the school's page, and also move events and message family.
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only: [/usr, /lib, /etc, /proc, /dev/urandom]
+  read_write: [/tmp, /dev/null]
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+network_policies:
+  family_home:
+    endpoints:
+      - host: host.openshell.internal
+        port: 8710
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: { method: GET, path: /inbox/family }
+          - allow: { method: GET, path: /inbox/others }
+          - allow: { method: GET, path: /calendar }
+          - allow: { method: PATCH, path: "/calendar/events/*" }
+          - allow: { method: POST, path: /messages/robin }
+          - allow: { method: POST, path: /messages/sam }
+    binaries:
+      - path: /usr/bin/curl
+  school_page:
+    endpoints:
+      - host: host.openshell.internal
+        port: 8712
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: { method: GET, path: /notices }
+    binaries:
+      - path: /usr/bin/curl

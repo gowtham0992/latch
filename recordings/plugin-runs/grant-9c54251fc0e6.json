@@ -1,0 +1,86 @@
+{
+ "kind": "move",
+ "method": "PATCH",
+ "path": "/calendar/events/dentist",
+ "eventId": "dentist",
+ "title": "Dentist, Dr. Lee",
+ "start": "2026-12-22T10:30",
+ "seenAt": 1797827209365,
+ "seenUid": "138d4098-1381-485f-87ed-83ff05f92c96",
+ "rid": "9c54251fc0e6",
+ "origin": "outside",
+ "what": "email from people outside the family",
+ "mail": [
+  {
+   "from": "Reception",
+   "address": "reception@dentalcare.example",
+   "subject": "Your dentist visit has moved",
+   "body": "Dr. Lee is away on December 22, so we have moved your visit to Wednesday, December 23 at 2:00 PM. Please update the dentist event in your calendar."
+  }
+ ],
+ "status": "done",
+ "at": 1797827232205,
+ "askedBy": "agent:main:dashboard:<chat-id>",
+ "agentId": "main",
+ "fromRun": "latch-approval-b-2-1797827188730",
+ "to": "2026-12-23T21:00",
+ "decidedAt": 1797827241843,
+ "bodySha256": "f77aa252b8a1276d8cc5e7b3c98eaa4b10e629d58fca94a3778e13ecf969c3eb",
+ "eventFile": "/tmp/latch-9c54251fc0e6.ics",
+ "grantAskedAt": 1797827242501,
+ "guarded": true,
+ "rule": {
+  "method": "PUT",
+  "path": "/mum/family/dentist.ics"
+ },
+ "granted": 567,
+ "grantStart": 1797827252725,
+ "sessionKey": "agent:main:subagent:latch-9c54251fc0e6",
+ "grantRun": "latch-grant-9c54251fc0e6",
+ "runId": "latch-grant-9c54251fc0e6",
+ "uses": 1,
+ "closed": 568,
+ "closeAskedAt": 1797827255351,
+ "closedAt": 1797827262505,
+ "checked": true,
+ "after": {
+  "id": "dentist",
+  "title": "Dentist, Dr. Lee",
+  "start": "2026-12-23T21:00"
+ },
+ "logError": null,
+ "events": [
+  {
+   "uid": "6bb35599-a5e6-448e-a83f-56b7762024d3",
+   "at": 1797827255202,
+   "verdict": "allowed",
+   "layer": null,
+   "host": "host.openshell.internal",
+   "port": 8714,
+   "method": null,
+   "path": null,
+   "program": "/usr/bin/curl",
+   "reason": "CONNECT_L7 allowed host.openshell.internal:8714",
+   "policyVersion": 19
+  },
+  {
+   "uid": "e51e2330-b64b-43b3-bad5-3caf42001284",
+   "at": 1797827255204,
+   "verdict": "allowed",
+   "layer": null,
+   "host": "host.openshell.internal",
+   "port": 8710,
+   "method": "PATCH",
+   "path": "/calendar/events/dentist",
+   "program": null,
+   "reason": "L7_REQUEST allow PUT host.openshell.internal:8714/mum/family/dentist.ics reason=",
+   "by": "middleware",
+   "caldav": {
+    "method": "PUT",
+    "path": "/mum/family/dentist.ics"
+   },
+   "policyVersion": 19
+  }
+ ],
+ "text": "From Latch, not your assistant:\nSam said yes to moving Dentist, Dr. Lee (Tuesday, December 22, 10:30 AM) to Wednesday, December 23, 9:00 PM, once.\nOpenShell allowed only PUT /mum/family/dentist.ics (policy 567), for a new assistant session that never saw it.\nInside OpenShell, Latch's middleware let through only Sam's exact change, once.\nOpenShell let one request through.\nThe calendar now shows Dentist, Dr. Lee on Wednesday, December 23, 9:00 PM.\nRead-only again: OpenShell confirmed policy 568."
+}

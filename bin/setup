@@ -1,0 +1,40 @@
+#!/bin/sh
+# One-time setup. Safe to run again. Everything stays in this folder, in an
+# OpenClaw profile called "clawmas", and in a Docker host you choose.
+set -eu
+cd "$(dirname "$0")/.."; ROOT=$PWD
+: "${LATCH_DOCKER_SOCK:=$HOME/.colima/clawmas/docker.sock}"
+[ -S "$LATCH_DOCKER_SOCK" ] || { echo "No Docker socket at $LATCH_DOCKER_SOCK. Start one with: colima start --profile clawmas --cpu 4 --memory 8"; exit 1; }
+for f in openshell openshell-gateway openshell-driver-docker; do [ -x ".tools/openshell-0.1.12/$f" ] || { echo "Missing $f. See README, step 2."; exit 1; }; done
+[ -x .tools/bin/openclaw ] || { echo "Missing OpenClaw. See README, step 3."; exit 1; }
+umask 077; mkdir -p .openshell data
+[ -f .openshell/tls/ca.crt ] || .tools/openshell-0.1.12/openshell-gateway generate-certs --output-dir "$ROOT/.openshell/tls" --server-san host.docker.internal --server-san 127.0.0.1
+[ -f .openshell/home.token ] || openssl rand -hex 24 > .openshell/home.token
+cat > .openshell/gateway.toml <<TOML
+[openshell]
+version = 2
+[openshell.gateway]
+compute_driver = "docker"
+bind_address = "127.0.0.1:17670"
+guest_tls_ca = "$ROOT/.openshell/tls/ca.crt"
+[openshell.gateway.tls]
+cert_path = "$ROOT/.openshell/tls/server/tls.crt"
+key_path = "$ROOT/.openshell/tls/server/tls.key"
+client_ca_path = "$ROOT/.openshell/tls/ca.crt"
+[openshell.drivers.docker]
+socket_path = "$LATCH_DOCKER_SOCK"
+# Colima only: the sandbox supervisor must call back to the Mac, not to the VM's own loopback.
+grpc_endpoint = "https://host.docker.internal:17670"
+TOML
+DOCKER_HOST="unix://$LATCH_DOCKER_SOCK" docker build -q -t clawmas-sandbox:dev image
+if ! nc -z 127.0.0.1 17670 2>/dev/null; then echo "Now start the gateway in another terminal with bin/gateway, then run bin/setup again."; exit 0; fi
+bin/openshell gateway list 2>/dev/null | grep -q clawmas || OPENSHELL_LOCAL_TLS_DIR="$ROOT/.openshell/tls" bin/openshell gateway add https://127.0.0.1:17670 --local --name clawmas
+bin/openshell settings set --global --key ocsf_json_enabled --value true --yes
+bin/openshell profile list 2>/dev/null | grep -q family-home || bin/openshell profile import -f policy/family-profile.yaml
+bin/openshell provider list 2>/dev/null | grep -q family-home || HOME_TOKEN=$(cat .openshell/home.token) bin/openshell provider create --name family-home --type family-home --credential HOME_TOKEN
+W="$HOME/.openclaw-clawmas/workspace/skills/family-home"; mkdir -p "$W"; cp skill/family-home/SKILL.md "$W/"
+bin/openclaw plugins inspect openshell >/dev/null 2>&1 || bin/openclaw plugins install @openclaw/openshell-sandbox
+bin/openclaw config set agents.defaults.sandbox '{"mode":"all","backend":"openshell","scope":"agent","workspaceAccess":"rw"}' --strict-json >/dev/null
+bin/openclaw config set plugins.entries.openshell "{\"enabled\":true,\"config\":{\"command\":\"$ROOT/bin/openshell\",\"gateway\":\"clawmas\",\"from\":\"clawmas-sandbox:dev\",\"mode\":\"remote\",\"autoProviders\":false,\"providers\":[\"family-home\"],\"policy\":\"$ROOT/policy/read-only.yaml\"}}" --strict-json >/dev/null
+bin/openclaw config validate
+echo "Ready. Add a model key if you have not (README, step 5), then run bin/latch."
