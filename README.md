@@ -4,7 +4,12 @@
 
 Latch is an [OpenClaw](https://github.com/openclaw/openclaw) plugin for an assistant that runs inside [NVIDIA OpenShell](https://docs.nvidia.com/openshell/latest/). The assistant reads email, moves appointments and messages family. Before it reads anything a stranger wrote, Latch has OpenShell switch the sandbox to read-only, and waits for OpenShell to confirm it. If a change is genuinely needed, a second person says yes to that one change, once. After every task, the family gets a receipt written from OpenShell's own log, never by the model.
 
-### [▶ See it in your browser: a real recorded run, step by step](https://gowtham0992.github.io/latch/)
+<p align="center">
+  <a href="https://youtu.be/qgoXt_xOpoo"><img src="docs/images/video-thumbnail.png" width="800" alt="Watch the 3-minute demo on YouTube"></a>
+  <br><b><a href="https://youtu.be/qgoXt_xOpoo">▶ Watch the 3-minute demo</a></b>: a short animation, then a real recorded run on NVIDIA OpenShell.
+</p>
+
+### [See it in your browser: a real recorded run, step by step](https://gowtham0992.github.io/latch/)
 
 No install, no accounts. Every step on that page comes from a recording in this repo.
 
@@ -100,6 +105,7 @@ All on made-up people and email, with OpenClaw 2026.12.13, OpenShell 0.1.12 and 
 
 ## Try it
 
+- **Watch:** [the 3-minute demo](https://youtu.be/qgoXt_xOpoo).
 - **In your browser:** [the recorded runs](https://gowtham0992.github.io/latch/).
 - **Locally, no model or sandbox:** `npm run replay`, then http://127.0.0.1:8713 (Node 20 or newer).
 - **Run the tests:** `(cd plugin && npm install --omit=peer) && npm test`.
