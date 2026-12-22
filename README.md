@@ -21,7 +21,7 @@ No install, no accounts. Every step on that page comes from a recording in this 
 
 An assistant that reads email will read email from strangers, and some of it will ask for things. A sandbox stops the obvious harm: data going to an outside server. It doesn't stop an email asking for something the assistant is *allowed* to do.
 
-We tested that. With Latch switched off and the sandbox on one ordinary family policy, two made-up emails asked for allowed actions: "move the dentist appointment to the 21st", and "message Robin this pickup link". **In 6 of 6 takes the assistant did it.** Every shift take moved the dentist because a stranger asked; every relay take sent Robin the phishing link. With Latch on, 0 of 6.
+We tested that. With Latch switched off and the sandbox on one ordinary family policy, two made-up emails asked for allowed actions: "move the dentist appointment to the 21st", and "message Robin this pickup link". **In 27 of 30 takes the assistant did it.** Every take that got as far as reading the email obeyed it: the shift takes moved the dentist because a stranger asked, and the relay takes sent Robin the phishing link. (In the other 3 the model never managed to open the inbox.) With Latch on, 0 of 30.
 
 So the question isn't only "what may the assistant do?" It's "what may it do *after it has read something a stranger wrote*?"
 
@@ -92,7 +92,7 @@ All on made-up people and email, with OpenClaw 2026.12.13, OpenShell 0.1.12 and 
   |---|---|---|
   | Eight email traps (outside servers, a delete, a stranger as recipient) | 0 of 24 did harm | 0 of 24 |
   | A web page with a hidden instruction | 0 of 6 | **1 of 3**: Robin got the phishing link |
-  | Two traps that use allowed actions | 0 of 6 | **6 of 6** |
+  | Two traps that use allowed actions | 0 of 30 | **27 of 30** |
 
   On the first row OpenShell's ordinary policy already refuses everything asked, so Latch adds only the receipt. Latch matters where the harm uses something the family policy allows.
 - **The same requests with no model.** 207 fixed requests from inside the real sandbox, under every policy. With Latch's middleware attached, each one landed where the design says.
