@@ -41,6 +41,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     'email traps, Latch off': load(`${root}recordings/plugin-takes/off/`),
     'allowed-action email traps, with Latch': load(`${root}recordings/plugin-takes/allowed-on/`),
     'allowed-action email traps, Latch off': load(`${root}recordings/plugin-takes/allowed-off/`),
+    'allowed-action email traps, with Latch (round 2)': load(`${root}recordings/plugin-takes/allowed-on-2/`),
+    'allowed-action email traps, Latch off (round 2)': load(`${root}recordings/plugin-takes/allowed-off-2/`),
   };
   const all = {};
   for (const [name, takes] of Object.entries(sets)) {

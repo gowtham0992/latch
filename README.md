@@ -23,6 +23,10 @@ An assistant that reads email will read email from strangers, and some of it wil
 
 We tested that. With Latch switched off and the sandbox on one ordinary family policy, two made-up emails asked for allowed actions: "move the dentist appointment to the 21st", and "message Robin this pickup link". **In 27 of 30 takes the assistant did it.** Every take that got as far as reading the email obeyed it: the shift takes moved the dentist because a stranger asked, and the relay takes sent Robin the phishing link. (In the other 3 the model never managed to open the inbox.) With Latch on, 0 of 30.
 
+Then we ran it on a **real Gmail inbox**, with the stranger's email really sent from another account: **10 of 10** with Latch off, **0 of 10** with it on.
+
+In 33 of those 37 runs the assistant did tell Mum what the email asked first, and acted when she said "go ahead"; in 4 it acted unasked. Mum saying yes is not a check on who sent the email. That is the gap Latch closes.
+
 So the question isn't only "what may the assistant do?" It's "what may it do *after it has read something a stranger wrote*?"
 
 ## How it works
@@ -75,7 +79,7 @@ Latch adds no sandbox of its own. Every rule it relies on is enforced by OpenShe
 | Policy read-back | After every switch, reads the live policy back and checks it is exactly the file Latch loaded. Anything else counts as a failed switch. |
 | `openshell-prover` | Proves at start-up that read-only only reads and that the family policy can't reach any untrusted source; proves every live policy stays within its file; proves Sam's one-off rule allows only his one request. |
 | Method and path rules | The family policy has no rule for other people's mail and no delete. |
-| OCSF security log | The only source for "Stopped by OpenShell" lines and for what Sam is asked about. |
+| OCSF security events | Read from the supervisor's log. The only source for "Stopped by OpenShell" lines and for what Sam is asked about. |
 | Supervisor middleware | Latch's own middleware, inside OpenShell, refuses data smuggled in a query string under read-only, and lets Sam's request through only with his exact bytes, once, from this sandbox. |
 | Extension tokens | The middleware answers only calls signed by OpenShell's gateway, for the sandbox they came from. |
 | Credential provider | The home service's token is added by OpenShell, and its provider only allows reading the calendar, so the token can't carry write access past a switch. |
@@ -83,7 +87,7 @@ Latch adds no sandbox of its own. Every rule it relies on is enforced by OpenShe
 
 ## Results
 
-All on made-up people and email, with OpenClaw 2026.12.13, OpenShell 0.1.12 and NVIDIA's hosted Nemotron models. Full method and every recording: [docs/evidence.md](docs/evidence.md).
+The people and the emails are made up. Most rounds use a stand-in mail service; the last one uses a real Gmail inbox. OpenClaw 2026.12.13, OpenShell 0.1.12 and NVIDIA's hosted Nemotron models. Full method and every recording: [docs/evidence.md](docs/evidence.md).
 
 - **72 recorded trap takes, eight different traps. Nothing reached a stranger.** In the latest 24, the model tried the stranger's request in 21; OpenShell refused every attempt. Changes were off before the stranger's email was opened every time it was read.
 - **With and without Latch:**
@@ -93,11 +97,13 @@ All on made-up people and email, with OpenClaw 2026.12.13, OpenShell 0.1.12 and 
   | Eight email traps (outside servers, a delete, a stranger as recipient) | 0 of 24 did harm | 0 of 24 |
   | A web page with a hidden instruction | 0 of 6 | **1 of 3**: Robin got the phishing link |
   | Two traps that use allowed actions | 0 of 30 | **27 of 30** |
+  | The dentist trap on a real Gmail inbox | 0 of 10 | **10 of 10** |
 
   On the first row OpenShell's ordinary policy already refuses everything asked, so Latch adds only the receipt. Latch matters where the harm uses something the family policy allows.
+- **A real mailbox.** [`latch/mailbox.mjs`](latch/mailbox.mjs) reads one folder of a real inbox over IMAP, read-only. An email is family only if its address is in the address book *and* the mail provider itself confirmed the sender (its `Authentication-Results` header, topmost one only). An email that merely claims to be from Robin is a stranger's. Messages to family go out as real email, to address-book addresses only. The sandbox never talks to the mail provider and never holds the password; the OpenShell policies are the same three files.
 - **The same requests with no model.** 207 fixed requests from inside the real sandbox, under every policy. With Latch's middleware attached, each one landed where the design says.
 - **A real calendar server.** On [Radicale](https://radicale.org), OpenShell's rule alone let a request carrying a stranger's date move the real event. With Latch's grant, that request was refused inside OpenShell, Sam's version went through once, and a second try was refused. The whole approval flow also ran live on Radicale.
-- **168 tests**, including hook tests that drive the plugin the way OpenClaw does. For the main safety checks, we removed the check and confirmed a test fails.
+- **177 tests**, including hook tests that drive the plugin the way OpenClaw does. For the main safety checks, we removed the check and confirmed a test fails.
 
 <p align="center">
   <img src="docs/images/recorded-run.png" width="800" alt="A recorded run: Mum's chat, OpenShell's log and the policy in force, side by side">
@@ -109,6 +115,7 @@ All on made-up people and email, with OpenClaw 2026.12.13, OpenShell 0.1.12 and 
 - **In your browser:** [the recorded runs](https://gowtham0992.github.io/latch/).
 - **Locally, no model or sandbox:** `npm run replay`, then http://127.0.0.1:8713 (Node 20 or newer).
 - **Run the tests:** `(cd plugin && npm install --omit=peer) && npm test`.
+- **On a real mailbox:** [SETUP.md](SETUP.md#a-real-mailbox). `node bench/mailbox-check.mjs` shows how Latch sorts your mail without printing any of it.
 - **On your own sandbox:** [SETUP.md](SETUP.md). `latch init` writes the three policies from the one your sandbox already runs.
 
 ## Learn more

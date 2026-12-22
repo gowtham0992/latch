@@ -85,6 +85,22 @@ Then point Latch at it, with the policies in [`policy/caldav/`](policy/caldav/),
 
 `url` is where Latch reads the calendar; `host` and `port` are where the sandbox reaches it.
 
+## A real mailbox
+
+By default the home service serves a made-up inbox. To put a real one behind the same two routes (`/inbox/family`, `/inbox/others`):
+
+1. Use a mailbox with IMAP and an app password. Make a folder (a Gmail label) for the mail the assistant should see; Latch opens that folder only, read-only.
+2. Write `.openshell/mailbox.json`:
+   ```json
+   { "host": "imap.gmail.com", "user": "you@gmail.com", "folder": "Latch", "authserv": "mx.google.com",
+     "people": { "robin": "robin@example.com", "sam": "sam@example.com" },
+     "smtp": { "host": "smtp.gmail.com", "port": 465 } }
+   ```
+   `authserv` is the name your provider signs its `Authentication-Results` header with. `people` is the family address book: mail from these addresses, confirmed by the provider, is family mail, and they are the only addresses a message can go to. Leave `smtp` out to keep messages inside the home service.
+3. Put the app password, alone, in `.openshell/mailbox.pass` (mode 600). Latch on the host reads it; the sandbox never sees it and never talks to the mail provider.
+4. Check how Latch sorts the folder, without printing any message text: `node bench/mailbox-check.mjs`
+5. Run takes against it: `MAILBOX=1 ROUND=real-on/ TRAPS=bench/traps-real.json node bench/plugin-traps.mjs 10`
+
 ## Settings
 
 All under `plugins.entries.latch.config`:

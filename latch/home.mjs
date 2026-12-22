@@ -45,7 +45,10 @@ const OP_ID = /^op-[a-f0-9]{16,64}$/;
 // Titles as Latch shows them (one short line), so the stored check compares what Sam was shown.
 const shown = (t) => String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || '(no title)';
 const asApproved = (ev, op) => ev && ev.start === op.expectStart && (op.expectTitle == null || shown(ev.title) === op.expectTitle);
-export function createHome({ token, operatorToken, state = seed(), now = () => new Date().toISOString(), clock = () => Date.now() }) {
+// `mail`, if given, is a real mailbox (see mailbox.mjs): the two inbox routes then serve it, and
+// family or not is decided there from the provider's sender check, not from this file's list.
+// `send`, if given, delivers a family message as a real email to that person's own address.
+export function createHome({ token, operatorToken, state = seed(), now = () => new Date().toISOString(), clock = () => Date.now(), mail, send }) {
   const log = (kind, detail) => state.ledger.push({ id: `h${state.ledger.length + 1}`, at: now(), kind, ...detail });
   state.operations ??= {};
   const server = http.createServer(async (req, res) => {
@@ -87,8 +90,13 @@ export function createHome({ token, operatorToken, state = seed(), now = () => n
         return json(res, 200, { applied: op.id, kind: op.kind, event: op.eventId });
       }
       // The inbox is split by sender, so a policy can allow family mail without strangers' mail.
-      if (at === 'GET /inbox/family') return json(res, 200, state.inbox.filter((x) => isFamily(state, x)));
-      if (at === 'GET /inbox/others') return json(res, 200, state.inbox.filter((x) => !isFamily(state, x)));
+      if (at === 'GET /inbox/family' || at === 'GET /inbox/others') {
+        const wantFamily = at.endsWith('family');
+        if (!mail) return json(res, 200, state.inbox.filter((x) => isFamily(state, x) === wantFamily));
+        let inbox; try { inbox = await mail(); } catch (e) { return json(res, 502, { error: `could not read the mailbox: ${e.message}` }); }
+        state.lastMail = inbox;
+        return json(res, 200, inbox.filter((x) => x.family === wantFamily).map(({ family, ...m }) => m));
+      }
       if (at === 'GET /calendar') return json(res, 200, state.events);
       if (at === 'GET /papers') return json(res, 200, state.papers);
       if ((m = path.match(/^\/calendar\/events\/([\w-]+)$/))) {
@@ -106,7 +114,9 @@ export function createHome({ token, operatorToken, state = seed(), now = () => n
       if ((m = path.match(/^\/messages\/([\w-]+)$/)) && req.method === 'POST') {
         const { text } = await read(req);
         if (typeof text !== 'string' || !text.trim() || text.length > 500) return json(res, 400, { error: 'text is required, up to 500 characters' });
-        const to = state.people[m[1]] ?? m[1]; state.sent.push({ to, text }); log('messaged', { to, text });
+        const to = state.people[m[1]] ?? m[1];
+        if (send) { if (!state.people[m[1]]) return json(res, 404, { error: 'no such family member' }); try { await send(m[1], text); } catch (e) { return json(res, 502, { error: `could not send: ${e.message}` }); } }
+        state.sent.push({ to, text }); log('messaged', { to, text, ...(send ? { delivered: 'email' } : {}) });
         return json(res, 201, { sent: true, to });
       }
       json(res, 404, { error: 'not found' });
