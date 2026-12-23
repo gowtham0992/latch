@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import plugin, { stillMarked } from '../plugin/index.js';
+import plugin, { memoryStore, stillMarked } from '../plugin/index.js';
 import YAML from '../plugin/node_modules/yaml/dist/index.js';
 
 function harness({ config = { plugins: { entries: { 'memory-core': { enabled: false } } } }, sessions = {}, ledgerFile, taskYaml, readYaml, labels, beforeStart, extra = {}, fakeProver = false, fakeLog = false, runtime = {} } = {}) {
@@ -23,16 +23,24 @@ const policy = YAML.parse(readFileSync(file, 'utf8'));
 if (existsSync(${JSON.stringify(join(dir, 'nomw'))})) delete policy.network_middlewares;
 // A test may add a credential provider's rule, as OpenShell does under every policy.
 if (existsSync(${JSON.stringify(join(dir, 'provider.json'))})) { policy.network_policies ??= {}; policy.network_policies._provider_test = JSON.parse(readFileSync(${JSON.stringify(join(dir, 'provider.json'))}, 'utf8')); }
+// A credential Latch attaches for a task brings its own rules with it, under whatever policy is loaded.
+if (existsSync(${JSON.stringify(join(dir, 'held'))})) { policy.network_policies ??= {}; policy.network_policies._provider_family_changes = JSON.parse(readFileSync(${JSON.stringify(join(dir, 'key.json'))}, 'utf8')); }
 console.log(JSON.stringify({ active_version: Number(version), status: 'effective', policy_source: tamper ? 'global' : 'sandbox', scope: 'sandbox', policy }));
 `);
   writeFileSync(bin, `#!/bin/sh
 echo "$*" >> "${log}"
 case "$1 $2" in
   "sandbox list") echo "oc-test";;
-  "policy set") v=$(wc -l < "${log}" | tr -d ' '); printf '%s\\n%s\\n' "$5" "$v" > "${join(dir, 'current')}"; echo "Policy loaded, active version: $v";;
+  "policy set") if [ -e "${join(dir, 'slow')}" ]; then mkdir "${join(dir, 'busy')}" 2>/dev/null || { touch "${join(dir, 'collided')}"; echo "Policy version 9 submitted"; exit 0; }; sleep 0.2; rmdir "${join(dir, 'busy')}"; fi
+    v=$(wc -l < "${log}" | tr -d ' '); printf '%s\\n%s\\n' "$5" "$v" > "${join(dir, 'current')}"; if [ -e "${join(dir, 'early')}" ]; then mv "${join(dir, 'early')}" "${join(dir, 'early-done')}"; echo "Policy version $v was superseded (active version: $v)"; else echo "Policy loaded, active version: $v"; fi;;
   "policy get") "${process.execPath}" "${get}";;
   "policy lint") if [ -e "${join(dir, 'badlint')}" ]; then echo "failed to decode" >&2; exit 1; fi; echo "Policy is valid (offline): $3";;
   "sandbox exec") echo LEFT;;
+  "sandbox provider") case "$3" in
+    attach) [ -e "${join(dir, 'stuck')}" ] || touch "${join(dir, 'held')}";;
+    detach) [ -e "${join(dir, 'stuck')}" ] || rm -f "${join(dir, 'held')}";;
+    list) if [ -e "${join(dir, 'held')}" ]; then echo '{"providers":[{"name":"family-home"},{"name":"family-changes"}]}'; else echo '{"providers":[{"name":"family-home"}]}'; fi;;
+  esac;;
   "sandbox get") printf '{\n  "name": "oc-test",\n  "id": "11111111-2222-4333-8444-555555555555"\n}\n';;
 esac
 `);
@@ -76,7 +84,7 @@ case "$1" in ps) echo openshell-default--oc-test-supervisor;; logs) cat "${join(
   });
   const policies = () => (existsSync(log) ? readFileSync(log, 'utf8') : '').split('\n').filter((l) => l.startsWith('policy set')).map((l) => (l.includes('TASK.yaml') ? 'task' : l.includes('stop.yaml') ? 'stop' : 'read'));
   const run = (runId) => handlers.__runs?.(runId);
-  const start = (runId, sessionKey, more = {}) => handlers.before_agent_run({}, { runId, sessionKey, trigger: 'user', channel: 'webchat', ...more });
+  const start = (runId, sessionKey, more = {}, event = {}) => handlers.before_agent_run(event, { runId, sessionKey, trigger: 'user', channel: 'webchat', ...more });
   const exec = (runId, command) => handlers.before_tool_call({ toolName: 'exec', params: { command } }, { runId });
   const latch = (args, senderId) => handlers.command({ args, senderId, sessionKey: `chat-${senderId}` });
   // Ends a run as OpenClaw would: a final answer, then the pass ends (finished by the sweeper).
@@ -104,6 +112,47 @@ test('no task opens while a chat that read strangers\' mail is still working', a
   h.stop();
 });
 
+test('a task that starts while Latch is still locking up at start-up waits for it, and stays open', async () => {
+  // OpenClaw's store answers slowly the first time Latch asks it whether a task is open.
+  const openKeyedStoreV2 = () => {
+    const store = memoryStore(); let first = true;
+    return { ...store, lookup: async (k) => { if (k === 'open' && first) { first = false; await new Promise((r) => setTimeout(r, 500)); } return store.lookup(k); } };
+  };
+  const h = harness({ runtime: { state: { openKeyedStoreV2 } } });
+  assert.equal((await h.start('A', 'chat-a')).outcome, 'pass'); await new Promise((r) => setTimeout(r, 900));
+  assert.deepEqual(h.policies(), ['read', 'task'], 'the start-up lock came first, and nothing locked the task afterwards');
+  h.stop();
+});
+
+// OpenShell keeps the newest policy it is sent, so two switches at once leave the first unconfirmed.
+// "slow" makes the stand-in take a moment to load a policy and answer the way OpenShell does then.
+test('someone else\'s message in the same second does not make Mum\'s task fail', async () => {
+  const h = harness(); await settle(); writeFileSync(join(h.dir, 'slow'), '');
+  const [other, mum] = await Promise.all([h.start('S', 'chat-s', { channel: 'telegram', senderId: '99' }), h.start('A', 'chat-a')]);
+  assert.equal(other.outcome, 'pass'); assert.equal(mum.outcome, 'pass', mum.message);
+  assert.ok(!existsSync(join(h.dir, 'collided')), 'one switch at a time');
+  assert.equal(h.policies().at(-1), 'read', 'the other chat is still working, so nothing was opened for it to use');
+  h.stop();
+});
+
+test('a task that starts as another one ends keeps its changes', async () => {
+  const h = harness({ extra: { sweepMs: 20, quietMs: 0 } }); await settle(); writeFileSync(join(h.dir, 'slow'), '');
+  await h.start('A', 'chat-a'); await h.reply('A', 'Done.');
+  const b = await h.start('B', 'chat-b'); assert.equal(b.outcome, 'pass', b.message);
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.ok(!existsSync(join(h.dir, 'collided')), 'one switch at a time');
+  assert.equal(h.policies().at(-1), 'task', 'ending the first task did not lock the second');
+  h.stop();
+});
+
+test('a task waiting its turn does not start once someone has sent /latch stop', async () => {
+  const h = harness(); await settle(); writeFileSync(join(h.dir, 'slow'), '');
+  const s = h.start('S', 'chat-s', { channel: 'telegram', senderId: '99' }), a = h.start('A', 'chat-a');
+  await h.latch('stop', '42'); await s; assert.equal((await a).outcome, 'block');
+  assert.ok(!h.policies().includes('task')); assert.equal(h.policies().at(-1), 'stop');
+  h.stop();
+});
+
 test('a read-only run still going keeps a new owner chat read-only', async () => {
   const h = harness(); await settle();
   assert.equal((await h.start('S', 'cron-job', { trigger: 'cron' })).outcome, 'pass');
@@ -111,6 +160,28 @@ test('a read-only run still going keeps a new owner chat read-only', async () =>
   assert.equal(b.outcome, 'pass');
   assert.ok(!h.policies().includes('task'), 'the task policy was never loaded');
   h.stop();
+});
+
+test('a photo in Mum\'s own message starts read-only, and so does everything after it in that chat', async () => {
+  const h = harness({ sessions: { 'chat-a': 's1', 'chat-b': 's2' }, extra: { sweepMs: 50, quietMs: 0 } }); await settle();
+  assert.equal((await h.start('A', 'chat-a', {}, { prompt: 'What does this letter say?', images: [{ type: 'image', mimeType: 'image/jpeg', data: 'eA==' }] })).outcome, 'pass', 'she still gets an answer');
+  assert.ok(!h.policies().includes('task'), 'changes were never switched on');
+  await h.reply('A', 'It asks you to ring a number.'); await settle();
+  await h.start('A2', 'chat-a', {}, { prompt: 'Yes, do what it says.', images: [] });
+  assert.ok(!h.policies().includes('task'), 'the letter is still in this chat');
+  await h.reply('A2', 'I can only read in this chat.'); await settle();
+  await h.start('B', 'chat-b', {}, { prompt: 'Please move the dentist.', images: [] });
+  assert.equal(h.policies().at(-1), 'task', 'a new conversation works as usual');
+  h.stop();
+});
+
+test('a photo while another task is making changes waits its turn, and the setting can turn the rule off', async () => {
+  const photo = { prompt: 'And this?', images: [{ type: 'image' }] };
+  const h = harness({ sessions: { 'chat-a': 's1', 'chat-b': 's2' } }); await settle();
+  await h.start('A', 'chat-a', {}, { prompt: 'Move the dentist.' }); assert.equal(h.policies().at(-1), 'task');
+  assert.equal((await h.start('B', 'chat-b', {}, photo)).outcome, 'block'); h.stop();
+  const k = harness({ extra: { trustPictures: true } }); await settle();
+  await k.start('A', 'chat-a', {}, photo); assert.equal(k.policies().at(-1), 'task'); k.stop();
 });
 
 test('a scheduled run that starts during a task is turned away', async () => {
@@ -258,6 +329,7 @@ test('any source the read-only policy may read and the task policy may not locks
   const first = await h.exec('A', 'curl -s https://news.example/today');
   assert.equal(first?.block, true, 'first untrusted read is paused');
   assert.match(first.blockReason, /Reading a news page switches off changes/);
+  assert.match(first.blockReason, /warn them to check who really sent it before anyone does what it asks/);
   assert.equal(await h.exec('A', 'curl -s https://news.example/today'), undefined);
   assert.equal(h.policies().at(-1), 'read', 'read-only before the page was read');
   await h.restart();
@@ -273,6 +345,30 @@ test('a command whose address Latch cannot read counts as untrusted', async () =
   assert.equal(await h.exec('A', 'U=http://x; curl -s $U'), undefined);
   assert.equal(h.policies().at(-1), 'read');
   h.stop();
+});
+
+test('the pause goes to the untrusted read, with changes still on until it is really read', async () => {
+  const h = harness({ taskYaml: policyYaml([['GET', '/notes'], ['POST', '/notes']]), readYaml: policyYaml([['GET', '/notes']], WEB), labels: [{ url: 'https://news.example/', label: 'a news page' }] });
+  await settle(); await h.start('A', 'chat-a');
+  const notes = 'curl -s http://home.internal:9000/notes', news = 'curl -s https://news.example/today', set = 'echo "TOKEN: $([ -n "$TOKEN" ] && echo yes || echo no)"';
+  assert.match((await h.exec('A', `${news}; echo; ${notes}`))?.blockReason ?? '', /also reads http:\/\/home\.internal:9000\/notes.*read that on its own first/);
+  assert.equal(await h.exec('A', `${set}; ${notes}`), undefined, 'a check of the token in front of a trusted read costs nothing');
+  assert.equal(h.policies().at(-1), 'task', 'changes still on for the work those notes ask for');
+  assert.match((await h.exec('A', news))?.blockReason ?? '', /First do any changes/, 'nothing has been changed yet, so the read gets its own pause');
+  assert.equal(await h.exec('A', news), undefined, 'once');
+  assert.equal(h.policies().at(-1), 'read', 'read-only before it');
+  h.stop();
+});
+
+test('a pause spent on a command Latch cannot trace is not the untrusted read\'s pause, unless the work is done', async () => {
+  for (const done of [false, true]) {
+    const h = harness({ taskYaml: policyYaml([['GET', '/notes'], ['POST', '/notes']]), readYaml: policyYaml([['GET', '/notes']], WEB), labels: [{ url: 'https://news.example/', label: 'a news page' }] });
+    await settle(); await h.start('A', 'chat-a'); const news = 'curl -s https://news.example/today';
+    assert.equal((await h.exec('A', 'U=http://x; curl -s $U'))?.block, true, 'paused: could be anything');
+    if (done) assert.equal(await h.exec('A', 'curl -s -X POST -d hi http://home.internal:9000/notes'), undefined);
+    const r = await h.exec('A', news); assert.equal(Boolean(r?.block), !done); if (!done) assert.equal(await h.exec('A', news), undefined, 'once only');
+    assert.equal(h.policies().at(-1), 'read', 'read-only before it either way'); h.stop();
+  }
 });
 
 test('a chat where someone other than the owner wrote stays read-only for the owner too', async () => {
@@ -319,8 +415,8 @@ test('the classifier: globs, ports, methods and hidden addresses', async () => {
 test('the receipt names what was read, from the labels', async () => {
   const { receiptText } = await import('../plugin/lib/receipt.mjs');
   const t = receiptText({ run: { opened: 5, latched: 6, closed: 7, untrusted: ['a news page'], strangers: [] }, cards: [], reply: 'ok' });
-  assert.match(t, /It then read a news page, so changes were switched off before it was read \(policy 6\)/);
-  assert.match(t, /What your assistant says about a news page is its own reading/);
+  assert.match(t, /off before your assistant could read a news page \(policy 6\)/);
+  assert.match(t, /Take care: a news page could be a trick/);
   const m = receiptText({ run: { why: "this chat has read strangers' mail", markWhat: 'messages from someone other than you' }, cards: [], reply: '' });
   assert.match(m, /because this chat has messages from someone other than you/);
 });
@@ -365,7 +461,7 @@ test('read-back: if the live policy is not the file Latch loaded, no task opens 
   const r = await h.start('A', 'chat-a');
   assert.equal(r.outcome, 'block');
   assert.equal(r.reason, 'latch-open-failed');
-  assert.deepEqual(h.policies().slice(-2), ['task', 'read'], 'after the failed open, Latch asks for read-only again');
+  assert.deepEqual(h.policies().slice(-4), ['task', 'task', 'read', 'read'], 'tried twice, never confirmed, so Latch asks for read-only again');
   h.stop();
 });
 
@@ -377,6 +473,25 @@ test('read-back: if read-only cannot be confirmed, the untrusted read is refused
   const r = await h.exec('A', OTHERS);
   assert.equal(r?.block, true);
   assert.match(r.blockReason, /could not confirm read-only/);
+  h.stop();
+});
+
+test('a guess at an address no policy allows is answered with what is allowed, and changes stay on', async () => {
+  const h = harness(); await settle(); await h.start('A', 'chat-a');
+  const guess = 'curl -s http://host.openshell.internal:8710/inbox';
+  assert.match((await h.exec('A', guess))?.blockReason ?? '', /You may read \/inbox\/family/);
+  assert.equal(await h.exec('A', guess), undefined, 'the second time it is OpenShell that refuses');
+  assert.equal(await h.exec('A', 'curl -s -X DELETE http://host.openshell.internal:8710/calendar/events/dentist'), undefined, 'a change always reaches OpenShell, so the refusal is in its log');
+  assert.equal(h.policies().at(-1), 'task');
+  h.stop();
+});
+
+test('read-back: OpenShell answering before a policy has finished loading costs one more try, not the read', async () => {
+  const h = harness(); await settle();
+  await h.start('A', 'chat-a'); await h.exec('A', OTHERS);
+  writeFileSync(join(h.dir, 'early'), '');
+  assert.equal(await h.exec('A', OTHERS), undefined, 'confirmed on the second try, so the read goes ahead');
+  assert.deepEqual(h.policies().slice(-3), ['task', 'read', 'read']);
   h.stop();
 });
 
@@ -713,7 +828,8 @@ test('stored operation: an event changed after the yes is not touched, and the r
 test('stored operation: unused by the time limit, it is cancelled, and a late request changes nothing', async () => {
   const a = await approveMove({ grantMs: 200 });
   try {
-    await new Promise((r) => setTimeout(r, 900));   // the sweeper cuts the grant off
+    // The sweeper cuts the grant off. It's waited for, not timed: a busy computer takes longer.
+    for (const end = Date.now() + 10_000; Date.now() < end && !(a.state.operations[a.op].status === 'cancelled' && a.notices.some((t) => /stored change is cancelled/.test(t)));) await new Promise((r) => setTimeout(r, 50));
     assert.equal(a.state.operations[a.op].status, 'cancelled');
     assert.equal((await a.sandbox('POST', a.apply)).status, 409);
     assert.equal(a.state.events.find((e) => e.id === 'dentist').start, '2026-12-22T10:30');
@@ -905,10 +1021,47 @@ test('CalDAV: a refused PUT asks Sam; his yes writes his version of the event in
 test("CalDAV: Mum's receipt lists what her task changed, from OpenShell's log and the calendar read back", { timeout: 20_000 }, async () => {
   const a = await caldavHarness({ dinner: true });
   try {
-    const mine = a.notices.find((t) => /Changes OpenShell let through/.test(t));
+    const mine = a.notices.find((t) => /\nDone: /.test(t));
     assert.ok(mine, a.notices.join('\n---\n'));
     assert.match(mine, /“Christmas Eve dinner at Robin’s” was moved\. Your calendar now shows it on Thursday, December 24, 6:00 PM\./);
     assert.doesNotMatch(mine, /Dentist.*was moved/, 'the refused move is not listed as a change');
     assert.match(mine, /Stopped by OpenShell: .*not moved/);
   } finally { a.h.stop(); a.server.close(); }
+});
+
+// A credential provider's rules apply under every policy, so a key that can change things would still
+// work under read-only. With taskProviders, Latch hands the key over for a task and takes it back.
+const KEY = { binaries: [{ path: '/usr/bin/curl' }], endpoints: [{ host: 'host.openshell.internal', port: 8710, protocol: 'rest', enforcement: 'enforce', rules: [{ allow: { method: 'PATCH', path: '/calendar/events/**' } }] }] };
+const keyHarness = (key = KEY, more = {}) => { let dir; const h = harness({ fakeProver: true, ...more, extra: { taskProviders: ['family-changes'], ...more.extra }, beforeStart: (d) => { dir = d; writeFileSync(join(d, 'key.json'), JSON.stringify(key)); if (more.held) writeFileSync(join(d, 'held'), ''); } }); return { ...h, dir, keyLog: () => readFileSync(join(dir, 'calls.log'), 'utf8').split('\n').filter((l) => /^policy set|provider (attach|detach)/.test(l)).map((l) => (/^policy set/.test(l) ? (/TASK/.test(l) ? 'task' : /stop/.test(l) ? 'stop' : 'read') : l.split(' ')[2])) }; };
+
+test('a key that can change things is handed over after the family policy loads, and taken back before the stranger\'s mail is read', async () => {
+  const h = keyHarness(undefined, { held: true }); await settle();
+  assert.deepEqual(h.keyLog(), ['detach', 'read'], 'at start-up the key is taken back first');
+  assert.equal((await h.start('A', 'chat-a')).outcome, 'pass');
+  assert.deepEqual(h.keyLog().slice(2), ['task', 'attach']);
+  assert.equal((await h.exec('A', 'curl -s http://host.openshell.internal:8710/inbox/others'))?.block, true, 'the first read is held back once');
+  assert.equal(await h.exec('A', 'curl -s http://host.openshell.internal:8710/inbox/others'), undefined);
+  assert.deepEqual(h.keyLog().slice(4), ['detach', 'read'], 'the key goes before read-only loads, and before the read');
+  assert.equal(existsSync(join(h.dir, 'held')), false);
+  h.stop();
+});
+test('if OpenShell keeps the key, the stranger\'s mail is not read', async () => {
+  const h = keyHarness(); await settle();
+  assert.equal((await h.start('A', 'chat-a')).outcome, 'pass');
+  writeFileSync(join(h.dir, 'stuck'), '');
+  await h.exec('A', 'curl -s http://host.openshell.internal:8710/inbox/others');
+  assert.equal((await h.exec('A', 'curl -s http://host.openshell.internal:8710/inbox/others'))?.block, true);
+  h.stop();
+});
+test('a key that reaches a host none of the policies name opens no task', async () => {
+  const h = keyHarness({ ...KEY, endpoints: [{ ...KEY.endpoints[0], host: 'elsewhere.example', port: 443 }] }); await settle();
+  assert.notEqual((await h.start('A', 'chat-a')).outcome, 'pass');
+  assert.equal(h.keyLog().at(-1), 'read', 'and the sandbox ends read-only, without the key');
+  assert.equal(existsSync(join(h.dir, 'held')), false);
+  h.stop();
+});
+test('the same key, not named to Latch, still makes every switch fail', async () => {
+  const h = harness({ fakeProver: true, beforeStart: (d) => { writeFileSync(join(d, 'key.json'), JSON.stringify(KEY)); writeFileSync(join(d, 'held'), ''); } }); await settle();
+  assert.notEqual((await h.start('A', 'chat-a')).outcome, 'pass');
+  h.stop();
 });

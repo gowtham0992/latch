@@ -50,8 +50,9 @@ const asApproved = (ev, op) => ev && ev.start === op.expectStart && (op.expectTi
 // family or not is decided there from the provider's sender check, not from this file's list.
 // `calendar`, if given, is a real calendar with list() and move() (see google-calendar.mjs): every
 // calendar route then reads it fresh, and a move is done there and read back before it is recorded.
+// `extra`, if given, answers more routes (see mums-day.mjs).
 // `send`, if given, delivers a family message as a real email to that person's own address.
-export function createHome({ token, operatorToken, state = seed(), now = () => new Date().toISOString(), clock = () => Date.now(), mail, send, calendar }) {
+export function createHome({ token, operatorToken, state = seed(), now = () => new Date().toISOString(), clock = () => Date.now(), mail, send, calendar, extra }) {
   const log = (kind, detail) => state.ledger.push({ id: `h${state.ledger.length + 1}`, at: now(), kind, ...detail });
   state.operations ??= {};
   class CalendarDown extends Error {}
@@ -133,6 +134,8 @@ export function createHome({ token, operatorToken, state = seed(), now = () => n
         state.sent.push({ to, text }); log('messaged', { to, text, ...(send ? { delivered: 'email' } : {}) });
         return json(res, 201, { sent: true, to });
       }
+      // The rest of Mum's day (mums-day.mjs), if this home has it.
+      if (extra && (await extra({ at, path, method: req.method, read: () => read(req), reply: (code, body) => (json(res, code, body), true), log }))) return;
       json(res, 404, { error: 'not found' });
     } catch (e) { json(res, e instanceof CalendarDown ? 502 : 400, { error: e.message }); }
   });

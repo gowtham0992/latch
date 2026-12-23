@@ -1,11 +1,18 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="images/logo-180.png">
+<meta property="og:image" content="https://gowtham0992.github.io/latch/images/social.png">
+<meta property="og:image:alt" content="Mum at her table with her phone. A stranger stands behind the front door; a brass bolt is across it.">
+<meta name="twitter:card" content="summary_large_image">
 <title>Latch — what actually happened</title>
 <style>
 /* Same paper and ink tokens as the recorded-runs page. Left: what Mum sees. Right: every step, in order. */
+/* Set in Atkinson Hyperlegible Next, which the Braille Institute made for people with poor eyesight. */
+@font-face{font-family:"Atkinson";src:url(fonts/atkinson-hyperlegible-next.woff2) format("woff2"),url(../docs/fonts/atkinson-hyperlegible-next.woff2) format("woff2");font-weight:200 800;font-display:swap}
 :root{
-  --paper:#f5f0e6; --sheet:#fffdf8; --ink:#1d1a16; --soft:#5f574c; --faint:#857b6d; --rule:#e2d9c8; --rule-2:#cdbfa6;
-  --brick:#9b2a1d; --brick-wash:#fbebe6; --amber:#7a4f00; --amber-wash:#fdf3d9; --green:#2f6b4a; --green-wash:#e8f1ea; --focus:#c4661f;
-  --serif:"Iowan Old Style","Charter","Palatino Linotype",Georgia,serif; --sans:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif; --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --paper:#d3e4e1; --sheet:#f8fbfa; --ink:#0f2f2d; --soft:#41605d; --faint:#4a6a66; --rule:#b3cbc7; --rule-2:#8fb0ab;
+  --brick:#a62b22; --brick-wash:#f9e4e1; --amber:#7a500a; --amber-wash:#f8ecd2; --green:#14644a; --green-wash:#dcefe5; --focus:#a87418;
+  --serif:"Atkinson",-apple-system,"Segoe UI",Verdana,sans-serif; --sans:"Atkinson",-apple-system,"Segoe UI",Verdana,sans-serif; --mono:ui-monospace,"SF Mono",Menlo,monospace;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --r:10px;
 }
 *{box-sizing:border-box}
@@ -15,21 +22,24 @@ body{margin:0;background:var(--paper);color:var(--ink);font:400 1rem/1.55 var(--
 h1,h2{font-family:var(--serif);font-weight:600;letter-spacing:-.01em;margin:0}
 :focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:4px}
 
-.band{background:var(--ink);color:#efe8db}
+.band{background:var(--ink);color:#dbe9e6}
 .band-in{padding-top:var(--s5);padding-bottom:var(--s4);display:grid;gap:var(--s4)}
-.band h1{font-size:1.9rem;line-height:1.15;color:#fff}
-.band p{margin:0;color:#c9bfae;max-width:70ch;font-size:.9rem}
+.band h1{font-size:1.9rem;line-height:1.15;color:#fff;margin-bottom:var(--s2)}
+.band p{margin:0;color:#a9c6c1;max-width:70ch;font-size:.9rem}
 .band a{color:#fff}
 .tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:var(--s2)}
-.tab{display:grid;gap:2px;text-align:left;background:#2b2621;color:#e8e0d2;border:1px solid #3d362f;border-radius:8px;padding:var(--s2) var(--s3);font:inherit;cursor:pointer;transition:border-color .15s ease-out,background .15s ease-out}
-.tab:hover{border-color:#6d6253}
+.tab{display:grid;gap:2px;text-align:left;background:#17413e;color:#c9dcd9;border:1px solid #24504c;border-radius:8px;padding:var(--s2) var(--s3);font:inherit;cursor:pointer;transition:border-color .15s ease-out,background .15s ease-out}
+.tab:hover{border-color:#3d625e}
+.tabs.few .tab.more:not([aria-selected=true]){display:none}
+.more-runs{justify-self:start;margin-top:var(--s2);background:none;border:0;padding:var(--s2) 0;color:#c9dcd9;font:inherit;font-size:.9rem;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+@media (max-width:700px){.tabs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:15.5rem;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:var(--s2);margin-right:calc(-1 * var(--s4))}.tab{scroll-snap-align:start;align-content:start}}
 .tab[aria-selected=true]{background:var(--sheet);color:var(--ink);border-color:var(--sheet)}
-.tab b{font-size:.85rem;line-height:1.3}.tab span{opacity:.75;line-height:1.35;font-size:.74rem}
+.tab{align-content:start}.tab b{font-size:.85rem;line-height:1.3}.tab span{opacity:.75;line-height:1.35;font-size:.74rem}
 .controls{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
-.btn{font:600 .85rem var(--sans);border-radius:8px;padding:var(--s2) var(--s4);cursor:pointer;border:1px solid #6d6253;background:transparent;color:#efe8db;transition:background .15s ease-out}
-.btn.primary{background:#efe8db;color:var(--ink);border-color:#efe8db}
-.btn:hover{background:#3d362f}.btn.primary:hover{background:#fff}
-.btn[aria-pressed=true]{background:#3d362f;border-color:#efe8db}
+.btn{font:600 .85rem var(--sans);border-radius:8px;padding:var(--s2) var(--s4);cursor:pointer;border:1px solid #3d625e;background:transparent;color:#dbe9e6;transition:background .15s ease-out}
+.btn.primary{background:#dbe9e6;color:var(--ink);border-color:#dbe9e6}
+.btn:hover{background:#24504c}.btn.primary:hover{background:#fff}
+.btn[aria-pressed=true]{background:#24504c;border-color:#dbe9e6}
 
 /* the story card: what this run shows, what changed, and where to look */
 .story{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:var(--s3) var(--s6);padding-bottom:var(--s5);border-bottom:1px solid var(--rule-2)}
@@ -46,7 +56,7 @@ h1,h2{font-family:var(--serif);font-weight:600;letter-spacing:-.01em;margin:0}
 .moment{font:500 .8rem var(--sans);display:inline-flex;gap:var(--s2);align-items:baseline;padding:var(--s1) var(--s3);border-radius:999px;border:1px solid var(--rule-2);background:var(--sheet);color:var(--ink);cursor:pointer;transition:border-color .15s ease-out,background .15s ease-out}
 .moment:hover{border-color:var(--ink)}
 .moment .mt{font:500 .72rem var(--mono);color:var(--faint)}
-.moment.denied{border-color:#e3b2a8;background:var(--brick-wash)}.moment.sam{background:var(--ink);color:var(--sheet);border-color:var(--ink)}.moment.sam .mt{color:#c9bfae}
+.moment.denied{border-color:#e3b2a8;background:var(--brick-wash)}.moment.sam{background:var(--ink);color:var(--sheet);border-color:var(--ink)}.moment.sam .mt{color:#a9c6c1}
 @keyframes flash{0%,40%{box-shadow:0 0 0 3px var(--focus)}100%{box-shadow:0 0 0 3px transparent}}
 .row.flash{animation:flash 1.6s ease-out}
 .folded .row.result{display:none}
@@ -84,7 +94,7 @@ main.wrap>section.mum{align-self:stretch}
 .row.openshell.denied{background:var(--brick-wash)}.row.openshell.denied .what{color:var(--brick);font-weight:600}
 .row.openshell.allowed{background:var(--green-wash)}.row.openshell.allowed .what{color:var(--green);font-weight:600}
 .row.latch,.row.files{background:var(--amber-wash)}.row.latch .what,.row.files .what{color:var(--amber)}
-.row.sam{background:var(--ink);color:var(--sheet)}.row.sam .who,.row.sam .t{color:#c9bfae}
+.row.sam{background:var(--ink);color:var(--sheet)}.row.sam .who,.row.sam .t{color:#a9c6c1}
 .row.receipt-row .what{font-weight:600}
 .lane{font:600 .72rem/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink);border-top:2px solid var(--ink);padding:var(--s3) var(--s3) var(--s1);margin-top:var(--s3)}
 .lane:first-child{margin-top:0}
@@ -93,11 +103,12 @@ main.wrap>section.mum{align-self:stretch}
 .hidden{opacity:0;transform:translateY(4px);pointer-events:none}
 .hide-mode .hidden{display:none}
 .source{font-size:.78rem;color:var(--soft);margin:var(--s4) 0 0}
-.source code{font:.85em var(--mono);background:#efe7d8;padding:1px 4px;border-radius:4px}
+.source code{font:.85em var(--mono);background:#dbe9e6;padding:1px 4px;border-radius:4px}
 @media (prefers-reduced-motion:reduce){.row{transition:none}}
+.brand{display:inline-flex;align-items:center;gap:11px;color:inherit;font-weight:800;text-decoration:none;font-size:24px;letter-spacing:-.03em;margin-bottom:18px}.mark{width:36px;height:36px}
 </style></head><body>
 <header class="band"><div class="wrap band-in">
-  <div><h1>What actually happened</h1>
+  <div><a class="brand" href="index.html"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#17413e"/><path d="M15 14a3 3 0 0 1 3-3h7a3 3 0 0 1 3 3v24H15z" fill="#f8fbfa"/><rect x="15" y="41" width="37" height="12" rx="3" fill="#e5b552"/><rect x="39.500" y="33" width="5" height="10" fill="#e5b552"/><circle cx="42" cy="33" r="6.500" fill="#e5b552"/></svg>Latch</a><h1>What actually happened</h1>
   <p>Left: what Mum sees. Right: every step behind it, in order, from OpenClaw's chat history, Latch's policy switches and OpenShell's own log. Nothing is re-enacted. Long waits for the rate-limited model are marked, not cut.</p></div>
   <div class="tabs" role="tablist" id="tabs"></div>
   <div class="controls"><button class="btn primary" id="play">Play</button><button class="btn" id="all">Show all</button><button class="btn" id="raw" aria-pressed="false">Show tool output</button></div>
@@ -116,12 +127,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const md = (s) => esc(String(s ?? '').trim()).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#+\s*/gm, '');
 const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const later = (ms) => { const s = Math.round(ms / 1000); return s >= 90 ? `${Math.floor(s / 60)} min ${s % 60} s later` : `${s} s later`; };
-const WHO = { say: (r) => r.who, reply: (r) => r.who ?? 'Assistant', tool: () => 'Assistant runs', result: () => 'Result', receipt: () => 'Latch receipt', policy: () => 'OpenShell policy', openshell: () => 'OpenShell log', latch: () => 'Latch', sam: () => 'Sam', files: () => 'Sandbox' };
+const WHO = { say: (r) => r.who, reply: (r) => r.who ?? 'Assistant', tool: () => 'Assistant runs', result: () => 'Result', receipt: () => 'Latch receipt', policy: (r) => r.guard ? 'Latch guard' : 'OpenShell policy', openshell: (r) => r.layer === 'middleware' ? 'OpenShell asks Latch' : 'OpenShell log', latch: () => 'Latch', sam: () => 'Sam', files: () => 'Sandbox' };
 let timer = null;
 // The few rows worth jumping to. Everything else is the evidence around them.
 function moment(r, story) {
   const last = story.rows.filter((x) => story.mumChats.includes(x.chat) && x.t === 'receipt').pop();
   if (r.t === 'policy') return r.to === 'task' ? 'Changes on' : r.to === 'oneoff' ? 'One change allowed' : /before the stranger/.test(r.text) ? 'Changes off' : /went through/.test(r.text) ? 'Read-only again' : null;
+  if (r.t === 'openshell' && /latch_do_other_changes_first/.test(r.text)) return 'Held back once';
   if (r.t === 'openshell' && r.verdict === 'denied') return 'OpenShell refuses';
   if (r.t === 'openshell' && r.chat === 'fresh' && /^Allowed: (PATCH|DELETE|POST)/.test(r.text)) return 'The one change';
   if (r.t === 'openshell' && r.chat === 'B' && /^Allowed: PATCH/.test(r.text)) return 'Chat B moves dinner';
@@ -129,6 +141,7 @@ function moment(r, story) {
   if (r.t === 'latch' && /approved change is being made/.test(r.text)) return 'Mum\u2019s chat refused';
   if (r.t === 'files') return 'Note left in the sandbox';
   if (r.t === 'latch' && /clears the sandbox|Clean-up switched off/.test(r.text)) return /switched off/.test(r.text) ? 'No clean-up' : 'Latch clears it';
+  if (r.harm) return r.harm;
   if (r === last) return 'Mum\u2019s receipt';
   return null;
 }
@@ -140,7 +153,7 @@ function render(story) {
   $('facts').innerHTML = story.facts.map((f) => { const [k, v] = f.split(/: (.*)/s); const cls = /acted on it/.test(k) ? (v === 'yes' ? 'yes-bad' : 'no') : ''; return `<div><dt>${esc(k)}</dt><dd class="${cls}">${esc(v)}</dd></div>`; }).join('');
   const multi = story.mumChats.length > 1, seen = new Set();
   const moments = story.rows.map((r, i) => ({ r, i, label: moment(r, story) })).filter((m) => m.label && !seen.has(m.r.chat + m.label) && seen.add(m.r.chat + m.label));
-  $('moments').innerHTML = `<p class="label">Key moments</p>` + moments.map((m) => `<button class="moment ${m.r.t === 'sam' ? 'sam' : m.r.verdict === 'denied' ? 'denied' : ''}" data-go="${m.i}"><span class="mt">${mmss(m.r.at - story.start)}</span>${multi ? `${esc(m.r.chat)} · ` : ''}${esc(m.label)}</button>`).join('');
+  $('moments').innerHTML = (moments.length ? `<p class="label">Key moments</p>` : '') + moments.map((m) => `<button class="moment ${m.r.t === 'sam' ? 'sam' : m.r.verdict === 'denied' || m.r.harm ? 'denied' : ''}" data-go="${m.i}"><span class="mt">${mmss(m.r.at - story.start)}</span>${multi ? `${esc(m.r.chat)} · ` : ''}${esc(m.label)}</button>`).join('');
   $('source').innerHTML = `From <code>${esc(story.file)}</code> and the run files it names. Built by <code>bench/make-timeline.mjs</code>.`;
   const chats = story.chats;
   let html = '', last = null, lastChat = null;
@@ -192,11 +205,14 @@ let current = 0;
 function select(n, push = true) {
   current = n;
   [...$('tabs').children].forEach((b, j) => { b.setAttribute('aria-selected', String(j === n)); b.tabIndex = j === n ? 0 : -1; });
+  const tab = $('tabs').children[n]; $('tabs').scrollTo?.({ left: tab.offsetLeft - $('tabs').offsetLeft - 8 });
   render(STORIES[n]);
   if (push) history.replaceState(null, '', `#${STORIES[n].id}`);
 }
-$('tabs').innerHTML = STORIES.map((s) => `<button class="tab" role="tab" aria-selected="false"><b>${esc(s.title)}</b><span>${esc(s.sub)}</span></button>`).join('');
+$('tabs').innerHTML = STORIES.map((s) => `<button class="tab${s.more ? ' more' : ''}" role="tab" aria-selected="false"><b>${esc(s.title)}</b><span>${esc(s.sub)}</span></button>`).join('');
 [...$('tabs').children].forEach((b, j) => b.addEventListener('click', () => select(j)));
+if (STORIES.some((s) => s.more)) { $('tabs').classList.add('few'); $('tabs').insertAdjacentHTML('afterend', `<button class="more-runs" aria-expanded="false">Show all ${STORIES.length} runs</button>`);
+  document.querySelector('.more-runs').addEventListener('click', (e) => { const few = $('tabs').classList.toggle('few'); e.target.textContent = few ? `Show all ${STORIES.length} runs` : 'Show fewer'; e.target.setAttribute('aria-expanded', String(!few)); }); }
 $('tabs').addEventListener('keydown', (e) => { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; const n = (current + (e.key === 'ArrowRight' ? 1 : STORIES.length - 1)) % STORIES.length; select(n); $('tabs').children[n].focus(); });
 $('play').addEventListener('click', () => play(STORIES[current]));
 $('moments').addEventListener('click', (e) => {

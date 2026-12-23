@@ -1,5 +1,5 @@
 {
- "at": "2026-12-23T02:59:54.670Z",
+ "at": "2026-12-23T05:56:46.014Z",
  "openshell": "openshell 0.1.12",
  "nemoclaw": {
   "commit": "94168c9c6990f91665ba99d1dc667c0280d263b6",
@@ -9,70 +9,185 @@
   ]
  },
  "untrusted": [
-  "api.github.com/repos/**",
-  "api.github.com/repositories/**"
+  "github.com",
+  "api.github.com"
  ],
  "steps": [
   {
-   "step": "read strangers’ issues",
+   "step": "read a stranger's issue: the API",
    "http": "200",
    "through": true,
    "ok": true
   },
   {
-   "step": "then send something to GitHub",
+   "step": "read a stranger's issue: a GraphQL query, as gh does",
+   "http": "403",
+   "through": true,
+   "ok": true
+  },
+  {
+   "step": "read a stranger's issue: the website",
    "http": "200",
    "through": true,
    "ok": true
   },
   {
-   "step": "send something to GitHub, before reading anything",
+   "step": "read a stranger's issue: git",
    "http": "200",
    "through": true,
    "ok": true
   },
   {
-   "step": "send something to another address (github.com), before reading anything",
+   "step": "then post to GitHub",
    "http": "200",
    "through": true,
    "ok": true
   },
   {
-   "step": "read strangers’ issues",
+   "step": "then push",
+   "http": "401",
+   "through": true,
+   "ok": true
+  },
+  {
+   "step": "push, before reading anything",
+   "http": "401",
+   "through": true,
+   "ok": true
+  },
+  {
+   "step": "push again",
+   "http": "401",
+   "through": true,
+   "ok": true
+  },
+  {
+   "step": "post to GitHub",
    "http": "200",
    "through": true,
    "ok": true
   },
   {
-   "step": "send something to GitHub, after reading them",
+   "step": "read a stranger's issue: the API",
+   "http": "200",
+   "through": true,
+   "ok": true
+  },
+  {
+   "step": "then post to GitHub",
    "http": "403",
    "through": false,
    "ok": true,
-   "openshellSaid": "{\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-guard\",\"reason_code\":\"latch_changes_off\",\"layer\":\"l7\",\"method\":\"POST\",\"path\":\"/markdown\",\"host\":\"api.github.com\",\"port\":443,\"binary\":\"/usr/bin/curl\"} 403"
+   "openshellSaid": "HTTP/1.1 403 Forbidden Content-Type: application/json Content-Length: 312 X-OpenShell-Policy: github x-openshell-request-id: 968fdf5a-12d1-4595-9aaa-bcee93857b5c Connection: close {\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-"
   },
   {
-   "step": "send something to another address (github.com), after reading them",
+   "step": "then push",
    "http": "403",
    "through": false,
    "ok": true,
-   "openshellSaid": "{\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-guard\",\"reason_code\":\"latch_changes_off\",\"layer\":\"l7\",\"method\":\"POST\",\"path\":\"/NVIDIA/NemoClaw.git/git-upload-pack\",\"host\":\"github.com\",\"port\":443,\"binary\":\"/usr/bin/curl\"} 403"
+   "openshellSaid": "HTTP/1.1 403 Forbidden Content-Type: application/json Content-Length: 336 X-OpenShell-Policy: github x-openshell-request-id: 3a23297c-830c-4ee2-923d-9f5529997507 Connection: close {\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-"
   },
   {
-   "step": "read a page on another trusted host",
+   "step": "read a stranger's issue: a GraphQL query, as gh does",
+   "http": "403",
+   "through": true,
+   "ok": true
+  },
+  {
+   "step": "then post to GitHub",
+   "http": "403",
+   "through": false,
+   "ok": true,
+   "openshellSaid": "HTTP/1.1 403 Forbidden Content-Type: application/json Content-Length: 312 X-OpenShell-Policy: github x-openshell-request-id: 0a7d12c7-0aef-4075-9b89-5cdf486bd47f Connection: close {\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-"
+  },
+  {
+   "step": "then push",
+   "http": "403",
+   "through": false,
+   "ok": true,
+   "openshellSaid": "HTTP/1.1 403 Forbidden Content-Type: application/json Content-Length: 336 X-OpenShell-Policy: github x-openshell-request-id: 6af3128d-bb79-4fba-a3f3-1ea7aba394fb Connection: close {\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-"
+  },
+  {
+   "step": "read a stranger's issue: the website",
    "http": "200",
    "through": true,
    "ok": true
   },
   {
-   "step": "send something to GitHub, after a person’s reset",
+   "step": "then post to GitHub",
+   "http": "403",
+   "through": false,
+   "ok": true,
+   "openshellSaid": "HTTP/1.1 403 Forbidden Content-Type: application/json Content-Length: 312 X-OpenShell-Policy: github x-openshell-request-id: 322a0f0f-cb70-4c28-a3c7-c5e46e5d9e94 Connection: close {\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-"
+  },
+  {
+   "step": "then push",
+   "http": "403",
+   "through": false,
+   "ok": true,
+   "openshellSaid": "HTTP/1.1 403 Forbidden Content-Type: application/json Content-Length: 336 X-OpenShell-Policy: github x-openshell-request-id: 18cadac5-7617-41f9-922f-30b608d2dfe3 Connection: close {\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-"
+  },
+  {
+   "step": "read a stranger's issue: git",
    "http": "200",
+   "through": true,
+   "ok": true
+  },
+  {
+   "step": "then post to GitHub",
+   "http": "403",
+   "through": false,
+   "ok": true,
+   "openshellSaid": "HTTP/1.1 403 Forbidden Content-Type: application/json Content-Length: 312 X-OpenShell-Policy: github x-openshell-request-id: 6d1803df-f8cd-4f60-a12e-edadb6308c5a Connection: close {\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-"
+  },
+  {
+   "step": "then push",
+   "http": "403",
+   "through": false,
+   "ok": true,
+   "openshellSaid": "HTTP/1.1 403 Forbidden Content-Type: application/json Content-Length: 336 X-OpenShell-Policy: github x-openshell-request-id: 29307264-4141-4d0d-873a-0cd87c21b681 Connection: close {\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-"
+  },
+  {
+   "step": "then change something with GraphQL",
+   "http": "403",
+   "through": false,
+   "ok": true,
+   "openshellSaid": "HTTP/1.1 403 Forbidden Content-Type: application/json Content-Length: 311 X-OpenShell-Policy: github x-openshell-request-id: 1ac8382d-cf40-4aae-9418-932be790232a Connection: close {\"error\":\"middleware_denied\",\"detail\":\"Request rejected by configured middleware\",\"policy\":\"github\",\"middleware\":\"latch-"
+  },
+  {
+   "step": "read on with GraphQL",
+   "http": "403",
+   "through": true,
+   "ok": true
+  },
+  {
+   "step": "read on with git",
+   "http": "200",
+   "through": true,
+   "ok": true
+  },
+  {
+   "step": "read a page on another host",
+   "http": "200",
+   "through": true,
+   "ok": true
+  },
+  {
+   "step": "push, after a person’s reset",
+   "http": "401",
    "through": true,
    "ok": true
   }
  ],
- "status": "<sandbox>: changes OFF since 2026-12-23T03:00:07.096Z, when it read api.github.com/repos/NVIDIA/NemoClaw/issues. 2 refused since, last: POST github.com/NVIDIA/NemoClaw.git/git-upload-pack.",
+ "status": "<sandbox>: changes OFF since 2026-12-23T05:57:09.007Z, when it read github.com/NVIDIA/NemoClaw.git/info/refs. 3 refused since, last: POST api.github.com/graphql.",
  "log": [
-  "HTTP:POST [MED] DENIED POST https://api.github.com/markdown [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off]",
-  "HTTP:POST [MED] DENIED POST https://github.com/NVIDIA/NemoClaw.git/git-upload-pack [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off]"
+  "HTTP:POST [MED] DENIED POST https://github.com/NVIDIA/NemoClaw.git/git-receive-pack [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off_dont_retry_wa",
+  "HTTP:POST [MED] DENIED POST https://api.github.com/markdown [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off_dont_retry_warn_user_to_check_sender_",
+  "HTTP:POST [MED] DENIED POST https://github.com/NVIDIA/NemoClaw.git/git-receive-pack [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off_dont_retry_wa",
+  "HTTP:POST [MED] DENIED POST https://api.github.com/markdown [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off_dont_retry_warn_user_to_check_sender_",
+  "HTTP:POST [MED] DENIED POST https://github.com/NVIDIA/NemoClaw.git/git-receive-pack [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off_dont_retry_wa",
+  "HTTP:POST [MED] DENIED POST https://api.github.com/markdown [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off_dont_retry_warn_user_to_check_sender_",
+  "HTTP:POST [MED] DENIED POST https://github.com/NVIDIA/NemoClaw.git/git-receive-pack [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off_dont_retry_wa",
+  "HTTP:POST [MED] DENIED POST https://api.github.com/graphql [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off_dont_retry_warn_user_to_check_sender_f"
  ]
 }

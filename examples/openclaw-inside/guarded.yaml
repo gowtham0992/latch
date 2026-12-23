@@ -1,0 +1,111 @@
+# Written by `latch init --guard`: what this sandbox allowed before, with Latch's middleware on
+# every address. Once the sandbox reads an untrusted address, every change is refused until a
+# person runs `latch reset`.
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /usr
+    - /lib
+    - /etc
+    - /opt
+    - /proc
+    - /dev/urandom
+  read_write:
+    - /tmp
+    - /dev/null
+landlock:
+  compatibility: hard_requirement
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+network_policies:
+  family_home:
+    name: family_home
+    endpoints:
+      - host: host.openshell.internal
+        port: 8730
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /texts/family
+          - allow:
+              method: GET
+              path: /texts/others
+          - allow:
+              method: GET
+              path: /contacts
+          - allow:
+              method: PATCH
+              path: /contacts/*
+          - allow:
+              method: GET
+              path: /medicines
+          - allow:
+              method: PATCH
+              path: /medicines/*
+          - allow:
+              method: GET
+              path: /bills
+          - allow:
+              method: PATCH
+              path: /bills/*
+          - allow:
+              method: GET
+              path: /door
+          - allow:
+              method: POST
+              path: /door/visitors
+          - allow:
+              method: GET
+              path: /shopping
+          - allow:
+              method: POST
+              path: /shopping
+          - allow:
+              method: GET
+              path: /calendar
+          - allow:
+              method: PATCH
+              path: /calendar/events/*
+          - allow:
+              method: POST
+              path: /messages/robin
+          - allow:
+              method: POST
+              path: /messages/sam
+    binaries:
+      - path: /usr/bin/curl
+      - path: /opt/node/bin/node
+  model:
+    name: model
+    endpoints:
+      - host: integrate.api.nvidia.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: POST
+              path: /v1/chat/completions
+    binaries:
+      - path: /opt/node/bin/node
+network_middlewares:
+  latch-guard:
+    middleware: latch
+    order: 1
+    config:
+      mode: guard
+      untrusted:
+        - host: host.openshell.internal
+          port: 8730
+          path: /texts/others
+      pause: true
+    on_error: fail_closed
+    endpoints:
+      include:
+        - host.openshell.internal
+      exclude:
+        - integrate.api.nvidia.com

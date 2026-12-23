@@ -1,0 +1,21 @@
+# For OpenClaw running inside the sandbox: OpenShell holds the model's key and adds it on the way out.
+# The sandbox only has a placeholder, and the key works for one address and one kind of request.
+id: nvidia-model
+display_name: NVIDIA hosted model
+credentials:
+  - name: nvidia_api_key
+    env_vars: [NVIDIA_API_KEY]
+    required: true
+    auth_style: bearer
+    header_name: Authorization
+discovery:
+  credentials: [nvidia_api_key]
+endpoints:
+  - host: integrate.api.nvidia.com
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow: { method: POST, path: /v1/chat/completions }
+binaries:
+  - /opt/node/bin/node

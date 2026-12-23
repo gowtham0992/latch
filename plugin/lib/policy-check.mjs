@@ -10,7 +10,8 @@ import YAML from 'yaml';
 
 // Rules OpenShell adds itself for a credential provider. They apply under every policy, so they
 // may be extra in the live policy, but only if they read: a provider rule that can change
-// something would carry that change past every switch.
+// something would carry that change past every switch. The exception is a provider Latch attaches
+// for a task and detaches before anything untrusted is read.
 const PROVIDER = /^_provider_/;
 const READ = new Set(['GET', 'HEAD']);
 
@@ -39,7 +40,10 @@ const sorted = (v) => (Array.isArray(v) ? v.map(sorted).sort((a, b) => JSON.stri
 // live: the parsed JSON of `openshell policy get <box> --full -o json`.
 // fileText: the YAML Latch loaded. version: the number `policy set --wait` gave, or null.
 // Returns a list of problems in plain words; empty means the live policy is the file.
-export function checkLive(live, fileText, version = null) {
+// keys: credential providers Latch itself attaches for a task (cfg.taskProviders), by rule name.
+// Only while the task policy is in force may their rules change something.
+export const providerRule = (name) => `_provider_${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+export function checkLive(live, fileText, version = null, keys = []) {
   const problems = [];
   if (!live || typeof live !== 'object' || !live.policy) return ['OpenShell did not return the live policy'];
   if (live.status !== 'effective') problems.push(`the live policy is "${live.status ?? 'of unknown status'}", not in force`);
@@ -58,7 +62,7 @@ export function checkLive(live, fileText, version = null) {
       const where = `${e?.host}:${e?.port ?? '*'}`;
       if (e?.enforcement !== 'enforce') problems.push(`a credential provider's rule for ${where} is not enforced`);
       if (!Array.isArray(e?.rules)) problems.push(`a credential provider allows any request to ${where} under every policy`);
-      else for (const r of e.rules) if (!READ.has(String(r?.allow?.method ?? '*').toUpperCase())) problems.push(`a credential provider allows ${r?.allow?.method ?? 'any method'} ${where}${r?.allow?.path ?? ''} under every policy`);
+      else if (!keys.includes(name)) for (const r of e.rules) if (!READ.has(String(r?.allow?.method ?? '*').toUpperCase())) problems.push(`a credential provider allows ${r?.allow?.method ?? 'any method'} ${where}${r?.allow?.path ?? ''} under every policy`);
     }
   }
   // Filesystem and process settings: whatever the file sets must be what is in force.

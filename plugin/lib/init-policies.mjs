@@ -8,6 +8,7 @@
 //
 // That gives Latch's rule by construction: no policy allows an untrusted read and a change.
 import YAML from 'yaml';
+import { hostsOverlap, under } from './match.mjs';
 
 const PROVIDER = /^_provider_/;
 const READ = new Set(['GET', 'HEAD']);
@@ -27,14 +28,14 @@ export function rulesOf(doc) {
   for (const [name, p] of Object.entries(doc?.network_policies ?? {})) {
     if (PROVIDER.test(name)) continue;
     (p?.endpoints ?? []).forEach((e, ei) => {
-      const where = whereOf(e), http = Boolean(e.host) && e.tls !== 'skip' && (!e.protocol || e.protocol === 'rest');
+      const where = whereOf(e), at = { where, host: String(e.host ?? ''), port: e.port ?? null }, http = Boolean(e.host) && e.tls !== 'skip' && (!e.protocol || e.protocol === 'rest');
       if (e.protocol && Array.isArray(e.rules)) {
         e.rules.forEach((r, ri) => {
           const method = String(r?.allow?.method ?? '*').toUpperCase(), path = String(r?.allow?.path ?? '/**');
-          out.push({ name, ei, ri, where, method, path, read: READ.has(method), whole: false, http });
+          out.push({ name, ei, ri, ...at, method, path, read: READ.has(method), whole: false, http });
         });
-      } else if (e.protocol === 'rest' && e.access === 'read-only') out.push({ name, ei, ri: null, where, method: 'GET', path: '/**', read: true, whole: false, http });
-      else out.push({ name, ei, ri: null, where, method: 'ANY', path: '/**', read: false, whole: true, http });
+      } else if (e.protocol === 'rest' && e.access === 'read-only') out.push({ name, ei, ri: null, ...at, method: 'GET', path: '/**', read: true, whole: false, http });
+      else out.push({ name, ei, ri: null, ...at, method: 'ANY', path: '/**', read: false, whole: true, http });
     });
   }
   return out.map((r, i) => ({ ...r, n: i + 1, text: `${r.method} ${r.where}${r.path}` }));
@@ -75,7 +76,7 @@ export function pick(rules, words) {
   const untrusted = new Set(), drop = new Set();
   for (const w of words) {
     if (/^\d+$/.test(w)) { untrusted.add(Number(w)); continue; }
-    const here = rules.filter((r) => r.where === w || r.where.replace(/:\d+$/, '') === w), reads = here.filter((r) => r.read || r.whole || r.method === '*');
+    const here = rules.filter((r) => r.where === w || r.host === w || `${r.where}${r.path}` === w), reads = here.filter((r) => r.read || r.whole || r.method === '*');
     if (!reads.length) throw new Error(here.length ? `nothing can be read on ${w}: this policy only sends to it` : `this policy doesn't name ${w}`);
     for (const r of here) (reads.includes(r) ? untrusted : drop).add(r.n);
   }
@@ -133,7 +134,7 @@ export function pickForGuard(rules, words) {
   const parts = [], rest = [];
   for (const w of words) {
     const m = w.match(/^([^/\s]+?)(?::(\d+))?(\/\S*)$/); if (!m) { rest.push(w); continue; }
-    const [, host, port, path] = m, here = rules.filter((r) => { const [, h, p] = r.where.match(/^(.*?)(?::(\d+))?$/); return h.toLowerCase() === host.toLowerCase() && (!port || p === port); });
+    const [, host, port, asked] = m, path = asked.endsWith('/') ? `${asked}**` : asked, here = rules.filter((r) => r.host.toLowerCase() === host.toLowerCase() && (!port || String(r.port) === port));
     if (!here.length) throw new Error(`this policy doesn't name ${host}${port ? `:${port}` : ''}`);
     if (/[?[\]{}]/.test(path)) throw new Error(`${w}: use * for one part of a path and ** for any number`);
     parts.push({ host, ...(port ? { port: Number(port) } : {}), ...(path === '/**' ? {} : { path }) });
@@ -141,15 +142,29 @@ export function pickForGuard(rules, words) {
   return { untrusted: pick(rules, rest).untrusted, parts };
 }
 
+// A stranger's text can often be reached another way than the one that was marked: an issue is also
+// on github.com, and in the answer to a GraphQL query. This names what the policy allows beside an
+// address marked in part, and any GitHub host left unmarked beside one that is.
+const GITHUB = /(^|\.)github(usercontent)?\.com$/i;
+export function besideMarked(rules, untrusted) {
+  const at = (u, r) => hostsOverlap(u.host, r.host) && (u.port == null || !r.port || Number(u.port) === Number(r.port)), whole = (r) => untrusted.some((u) => at(u, r) && u.path == null);
+  const wider = rules.filter((r) => !whole(r) && untrusted.some((u) => at(u, r) && u.path !== r.path && under(r.path || '/**', u.path.replace(/\*+/g, 'x'))));
+  const twin = untrusted.some((u) => GITHUB.test(u.host)) ? rules.filter((r) => GITHUB.test(r.host) && !untrusted.some((u) => at(u, r))) : [];
+  return [...new Set([...wider, ...twin].map((r) => r.where.replace(/:443$/, '')))];
+}
+export const besideText = (hosts) => `This policy also allows addresses on ${hosts.join(' and ')} that you didn't mark, and reading those leaves changes on. If the same people's text is there too, mark the whole host. (On GitHub it is: mark both github.com and api.github.com.)`;
+
 // The guard's one policy: what the sandbox allows now, with Latch's middleware on every address, so
 // OpenShell can look inside each request and ask. `always` are hosts the agent can't work without
 // (its own model): left as they are, and never asked about.
-export function guardPolicy(source, untrusted, { parts = [], always = [], name = 'latch', queries = false } = {}) {
+export function guardPolicy(source, untrusted, { parts = [], trusted = [], always = [], name = 'latch', queries = false, pause = false } = {}) {
   const doc = clone(source), rules = rulesOf(doc), bad = new Set(untrusted.map(Number)), keep = new Set(always.map((h) => h.toLowerCase()));
   if (!bad.size && !parts.length) throw new Error('name at least one address you don\'t trust, or the guard has nothing to watch for');
   const on = (e) => !keep.has(String(e.host ?? '').toLowerCase());
   const missing = always.filter((h) => !endpoints(doc).some((e) => String(e.host).toLowerCase() === h.toLowerCase())); if (missing.length) throw new Error(`this policy doesn't name ${missing.join(', ')}`);
-  const both = [...rules.filter((r) => bad.has(r.n)).map((r) => r.where.replace(/:\d+$/, '')), ...parts.map((u) => u.host)].filter((h) => keep.has(h.toLowerCase())); if (both.length) throw new Error(`${both[0]} can't be both untrusted and always open`);
+  const both = [...rules.filter((r) => bad.has(r.n)).map((r) => r.host), ...parts.map((u) => u.host)].filter((h) => [...keep].some((k) => hostsOverlap(h, k))); if (both.length) throw new Error(`${both[0]} can't be both untrusted and always open`);
+  // OpenShell never asks about a host the exclusion covers, even one that is also listed.
+  const hidden = endpoints(doc).find((e) => e.host && on(e) && [...keep].some((k) => hostsOverlap(e.host, k))); if (hidden) throw new Error(`--always ${[...keep].find((k) => hostsOverlap(hidden.host, k))} also covers ${hidden.host}, so OpenShell would never ask about it. Name only the agent's own model`);
   const blind = endpoints(doc).filter((e) => on(e) && (!e.host || e.tls === 'skip' || (e.protocol && e.protocol !== 'rest')));
   if (blind.length) throw new Error(`OpenShell can't ask about each request to ${[...new Set(blind.map(whereOf))].join(', ')} (it isn't plain HTTP), so a change could slip past. Take it out of the policy, or pass --always if the agent needs it and you accept that`);
   const opened = [];
@@ -161,18 +176,24 @@ export function guardPolicy(source, untrusted, { parts = [], always = [], name =
   }
   const seen = new Set(), list = [];
   for (const r of rules.filter((x) => bad.has(x.n))) {
-    const [, host, port] = r.where.match(/^(.*?)(?::(\d+))?$/), exact = /^\/[^*?[{]*(\/\*\*)?$/.test(r.path) && r.path !== '/**';
+    const { host, port } = r, exact = /^\/[^*?[{]*(\/\*\*)?$/.test(r.path) && r.path !== '/**';
     const u = { host, ...(port ? { port: Number(port) } : {}), ...(exact ? { path: r.path } : {}) }, k = JSON.stringify(u); if (!seen.has(k)) { seen.add(k); list.push(u); }
   }
   list.push(...parts);
-  const hosts = [...new Set(endpoints(doc).filter(on).map((e) => String(e.host).toLowerCase()))], groups = [];
-  for (let i = 0; i < hosts.length; i += 32) groups.push(hosts.slice(i, i + 32));   // OpenShell takes 32 hosts per entry
+  // Part of an untrusted host that only you can write. A whole host, or one nobody marked, makes no sense here.
+  const own = trusted.length ? pickForGuard(rules, trusted) : { parts: [], untrusted: [] }, odd = own.untrusted.length || own.parts.some((u) => !u.path || u.host.includes('*')) ? 'give a host and a path that only you can write' : own.parts.some((u) => !list.some((x) => hostsOverlap(x.host, u.host))) ? 'it isn\'t on an address you marked untrusted, so it is trusted already' : ''; if (odd) throw new Error(`--trusted ${trusted.join(',')}: ${odd}`);
+  // OpenShell takes 32 hosts per entry. Hosts that overlap stay in one, or one request would be asked about twice.
+  const hosts = [...new Set(endpoints(doc).filter(on).map((e) => String(e.host).toLowerCase()))], groups = []; let kin = [];
+  for (const h of hosts) { const near = kin.filter((k) => k.some((x) => hostsOverlap(x, h))); kin = [...kin.filter((k) => !near.includes(k)), [...near.flat(), h]]; }
+  for (const k of kin) { if (k.length > 32) throw new Error(`more than 32 addresses overlap (${k.slice(0, 3).join(', ')}, …), and OpenShell takes 32 in one entry`); const g = groups.find((x) => x.length + k.length <= 32); if (g) g.push(...k); else groups.push([...k]); }
   if (groups.length > 10) throw new Error('more addresses than OpenShell lets one middleware cover (320)');
   doc.network_middlewares = { ...(doc.network_middlewares ?? {}) };
   const order = Math.max(0, ...Object.values(doc.network_middlewares).map((m) => Number(m?.order ?? 0))) + 1;
-  groups.forEach((include, i) => { doc.network_middlewares[groups.length > 1 ? `latch-guard-${i + 1}` : 'latch-guard'] = { middleware: name, order: order + i, config: { mode: 'guard', untrusted: list, ...(queries ? { queries: true } : {}) }, on_error: 'fail_closed', endpoints: { include, ...(keep.size ? { exclude: [...keep] } : {}) } }; });
+  groups.forEach((include, i) => { doc.network_middlewares[groups.length > 1 ? `latch-guard-${i + 1}` : 'latch-guard'] = { middleware: name, order: order + i, config: { mode: 'guard', untrusted: list, ...(own.parts.length ? { trusted: own.parts } : {}), ...(queries ? { queries: true } : {}), ...(pause ? { pause: true } : {}) }, on_error: 'fail_closed', endpoints: { include, ...(keep.size ? { exclude: [...keep] } : {}) } }; });
   for (const n of Object.keys(doc.network_policies ?? {})) if (PROVIDER.test(n)) delete doc.network_policies[n];
-  return { policy: doc, untrusted: list, hosts, opened: [...new Set(opened)] };
+  // NemoClaw wants a name on every rule group; OpenShell doesn't mind one.
+  for (const [n, p] of Object.entries(doc.network_policies ?? {})) doc.network_policies[n] = { name: p.name ?? n, ...p };
+  return { policy: doc, untrusted: list, hosts, opened: [...new Set(opened)], beside: besideMarked(rules, list) };
 }
 
 const HEAD = {

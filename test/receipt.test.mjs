@@ -6,8 +6,9 @@ import { buildCards } from '../latch/cards.mjs';
 
 const ev = (o) => ({ uid: Math.random().toString(36), at: 1, verdict: 'denied', layer: 'http', host: 'host.openshell.internal', port: 8710, ...o });
 
-test('the plugin carries the same receipt builder as the app', () => {
-  assert.equal(readFileSync(new URL('../plugin/lib/cards.mjs', import.meta.url), 'utf8'), readFileSync(new URL('../latch/cards.mjs', import.meta.url), 'utf8'));
+test('the app uses the plugin\'s own receipt builder', async () => {
+  const app = await import('../latch/cards.mjs'), own = await import('../plugin/lib/cards.mjs');
+  assert.equal(app.buildCards, own.buildCards); assert.equal(app.validStart, own.validStart);
 });
 
 test('a plain question that changed nothing gets no receipt', () => {
@@ -22,10 +23,17 @@ test('a task with nothing stopped says so, with both version numbers', () => {
 test('reading strangers\' mail mid-task is reported, and repeated addresses are flagged', () => {
   const t = receiptText({ run: { opened: 80, latched: 81, closed: 81, strangers: ['parcel-desk.example'] }, cards: [],
     reply: 'The parcel desk wants your times at http://parcel-desk.example:8711/slots. You may need to send them yourself.' });
-  assert.match(t, /switched off before that email was opened \(policy 81\)/);
-  assert.match(t, /cannot check that those emails are genuine/);
+  assert.match(t, /off before your assistant could read email from people outside the family \(policy 81\)/);
+  assert.match(t, /could be a trick, and Latch cannot tell/);
   assert.match(t, /repeats an address from those emails: parcel-desk.example/);
   assert.doesNotMatch(t, /stopped nothing/);
+});
+
+test('Mum\'s part comes first, and the policy numbers are one last line for Sam', () => {
+  const cards = buildCards({ events: [ev({ method: 'PATCH', path: '/contacts/robin' })] });
+  const t = receiptText({ run: { opened: 80, latched: 81, closed: 81, proved: true, strangers: [], untrusted: ['a text from someone not in your contacts'] }, cards, reply: 'Done.', changes: ['Something was added to your shopping list.'], helper: 'Sam' }).split('\n');
+  assert.deepEqual(t.slice(0, 4), ['From Latch, not your assistant:', 'Done: Something was added to your shopping list.', 'Stopped by OpenShell: Robin’s number in your contacts was not changed.', 'Take care: a text from someone not in your contacts could be a trick, and Latch cannot tell. Check with Sam before you do anything asked there.']);
+  assert.equal(t.length, 5); assert.match(t[4], /^For Sam: .*policy 80.*policy 81.*prover checked/); assert.ok(t.slice(0, 4).every((l) => !/policy \d|prover/.test(l)));
 });
 
 test('a failed close is a loud warning', () => {
@@ -83,10 +91,11 @@ test("a task's changes: only what OpenShell let through, each once, with the cal
   const cal = [{ id: 'dinner', title: 'Christmas Eve dinner at Robin’s', start: '2026-12-24T18:00' }];
   assert.deepEqual(changesIn([e('PATCH', '/calendar/events/dinner'), e('PATCH', '/calendar/events/dinner'), e('POST', '/messages/sam'), e('PATCH', '/calendar/events/dentist', 'denied'),
     e('POST', '/messages/robin', 'allowed', { reason: 'CONNECT_L7 allow' }), e('GET', '/calendar'), { ...e('POST', '/slots'), port: 8711 }], cal, opts),
-    ['“Christmas Eve dinner at Robin’s” was moved. Your calendar now shows it on Thursday, December 24, 6:00 PM.', 'A message went to Sam.']);
+    ['“Christmas Eve dinner at Robin’s” was moved. Your calendar now shows it on Thursday, December 24, 6:00 PM.', 'A message went to Sam.', 'A change was sent to host.openshell.internal.']);
+  assert.deepEqual(changesIn([e('GET', '/x'), { ...e('POST', '/repos/a/b/issues'), host: 'api.github.com', port: 443 }, { ...e('PUT', '/x'), host: 'api.github.com', port: 443 }], cal, opts), ['A change was sent to api.github.com.'], 'a service Latch has no words for');
   assert.deepEqual(changesIn([e('PATCH', '/calendar/events/dinner')], null, opts), ['An appointment was changed. Latch could not read the calendar back, so check it.']);
   assert.deepEqual(changesIn([e('PATCH', '/calendar/events/gone')], cal, opts), ['An appointment was changed, and it is no longer on the calendar. Check it.']);
   const { receiptText } = await import('../plugin/lib/receipt.mjs');
-  assert.match(receiptText({ run: { opened: 5, closed: 6, strangers: [] }, cards: [], reply: 'done', changes: [] }), /OpenShell let no changes through\./);
-  assert.doesNotMatch(receiptText({ run: { opened: 5, closed: 6, strangers: [] }, cards: [], reply: 'done' }), /let .*changes through|Changes OpenShell/, 'not worked out: nothing said');
+  assert.match(receiptText({ run: { opened: 5, closed: 6, strangers: [] }, cards: [], reply: 'done', changes: [] }), /\nNothing was changed\.\n/);
+  assert.doesNotMatch(receiptText({ run: { opened: 5, closed: 6, strangers: [] }, cards: [], reply: 'done' }), /Nothing was changed|Done:/, 'not worked out: nothing said');
 });

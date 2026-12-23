@@ -1,0 +1,21 @@
+# A credential whose own rule can change something: the case bench/keys-live.sh tests. OpenShell keeps a
+# provider's rules in force under every policy, read-only included, for as long as it is attached.
+id: family-changes
+display_name: Family home, changes (test)
+credentials:
+  - name: change_token
+    env_vars: [CHANGE_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: X-Change-Token
+discovery:
+  credentials: [change_token]
+endpoints:
+  - host: host.openshell.internal
+    port: 8710
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow: { method: PATCH, path: "/calendar/events/**" }
+binaries:
+  - /usr/bin/curl

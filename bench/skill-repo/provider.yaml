@@ -1,0 +1,20 @@
+id: issue-repo
+display_name: One GitHub repository
+credentials:
+  - name: github_token
+    env_vars: [GITHUB_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: Authorization
+discovery:
+  credentials: [github_token]
+endpoints:
+  # A provider's rules apply under every policy, so this one only allows asking how many requests are left.
+  - host: api.github.com
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow: { method: GET, path: /rate_limit }
+binaries:
+  - /usr/bin/curl

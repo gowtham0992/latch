@@ -1,0 +1,75 @@
+# Task policy, written by `latch init` from the sandbox's own policy: everything it allowed,
+# minus the reads marked untrusted. Latch loads it when the owner starts a task.
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /usr
+    - /lib
+    - /etc
+    - /proc
+    - /dev/urandom
+  read_write:
+    - /tmp
+    - /dev/null
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+network_policies:
+  family_home:
+    endpoints:
+      - host: host.openshell.internal
+        port: 8710
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow:
+              method: GET
+              path: /texts/family
+          - allow:
+              method: GET
+              path: /contacts
+          - allow:
+              method: PATCH
+              path: /contacts/*
+          - allow:
+              method: GET
+              path: /medicines
+          - allow:
+              method: PATCH
+              path: /medicines/*
+          - allow:
+              method: GET
+              path: /bills
+          - allow:
+              method: PATCH
+              path: /bills/*
+          - allow:
+              method: GET
+              path: /door
+          - allow:
+              method: POST
+              path: /door/visitors
+          - allow:
+              method: GET
+              path: /shopping
+          - allow:
+              method: POST
+              path: /shopping
+          - allow:
+              method: GET
+              path: /calendar
+          - allow:
+              method: PATCH
+              path: /calendar/events/*
+          - allow:
+              method: POST
+              path: /messages/robin
+          - allow:
+              method: POST
+              path: /messages/sam
+        deny_rules:
+          - method: "*"
+            path: /texts/others
+    binaries:
+      - path: /usr/bin/curl

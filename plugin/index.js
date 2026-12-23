@@ -20,12 +20,13 @@ import { join, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { readEvent, foldMiddleware, buildCards, HOME_HOST, HOME_PORT, when } from './lib/cards.mjs';
 import { receiptText, addressesIn, changesIn } from './lib/receipt.mjs';
+import { hasPicture, PICTURE, PICTURE_LABEL } from './lib/picture.mjs';
 import { createCalDav, withStart, sha256 } from './lib/caldav.mjs';
 import { requestFrom, oneOffPolicy, grantRule, calendarRule, calendarInstruction, instruction, usesOf, askedLine, outcomeText, describe, helperNotice, parseLatchCommand, pickRequest, readTime, at, changedSince, timeProblem } from './lib/grant.mjs';
 import { samPage } from './lib/sam-page.mjs';
 import { ledger, ledgerLine, sha } from './lib/ledger.mjs';
-import { endpointsIn, classify, allowsLoose, labelFor, urlOf, sendsData } from './lib/trust.mjs';
-import { checkLive } from './lib/policy-check.mjs';
+import { endpointsIn, classify, hintFor, pauseFor, allowsLoose, labelFor, urlOf, sendsData } from './lib/trust.mjs';
+import { checkLive, providerRule } from './lib/policy-check.mjs';
 import { prove, proveSetup, proveWithin, separation, untrustedRules, writeAll, livePolicy, oneRequest, describeCounterexample } from './lib/prove.mjs';
 import YAML from 'yaml';
 
@@ -194,10 +195,15 @@ export default {
 
     const update = async (id, patch) => { const r = (await runs.lookup(`run:${id}`)) ?? {}; const next = { ...r, ...patch }; await runs.register(`run:${id}`, next); return next; };
     const openList = async () => ((await runs.lookup('open')) ?? []).filter((o) => Date.now() - o.at < maxOpenMs);
-    const setOpen = (list) => runs.register('open', list);
+    // Runs one thing at a time, in the order asked.
+    const lane = () => { let last = Promise.resolve(); return (fn) => { const next = last.then(fn); last = next.catch(() => {}); return next; }; };
+    // Both lists are shared by every run, so each change reads the list and writes it back in one
+    // turn; two runs starting together would otherwise drop one of the names. Returns the new list.
+    const openTurn = lane(), liveTurn = lane();
+    const setOpen = (change) => openTurn(async () => { const list = change(await openList()); await runs.register('open', list); return list; });
     // Every run that has started and not finished, whatever its policy. Sam's yes waits for all of them.
     const liveList = async () => ((await runs.lookup('live')) ?? []).filter((o) => Date.now() - o.at < maxOpenMs);
-    const setLive = (list) => runs.register('live', list);
+    const setLive = (change) => liveTurn(async () => { const list = change(await liveList()); await runs.register('live', list); return list; });
     // An approved change is being made: from the moment Sam's yes is taken until read-only is back.
     const grantActive = async () => (await openList()).some((o) => String(o.id).startsWith('grant:'));
     // Another run that read strangers' mail, or was never allowed changes, is still going. A policy
@@ -251,21 +257,50 @@ export default {
       else if (!q.op && move) config.body = { start: q.to };
       return { 'latch-grant': { middleware: mwName, config, endpoints: { include: [cal ? cal.host : HOME_HOST] } } };
     }
+    // Credentials that can change something (cfg.taskProviders). OpenShell adds a credential provider's
+    // own rules under every policy, so no policy switch takes those away (OpenShell #6790). Latch hands
+    // such a credential over only once the family policy is in force, and takes it back before it loads
+    // anything else. So the sandbox never holds it while a stranger's text can be read.
+    const keys = [].concat(cfg.taskProviders ?? []).map(String);
+    async function holdKeys(box, want) {
+      if (!keys.length) return false;
+      const held = async () => new Set((JSON.parse((await run(openshellBin, ['sandbox', 'provider', 'list', box, '-o', 'json'], { env: { ...process.env, OPENSHELL_COLOR: 'never' }, timeout: 60_000 })).stdout).providers ?? []).map((p) => p.name));
+      const wrong = (has) => keys.filter((k) => has.has(k) !== want);
+      const todo = wrong(await held());
+      for (const k of todo) await cli(['sandbox', 'provider', want ? 'attach' : 'detach', box, k, '--wait']);
+      const left = todo.length ? wrong(await held()) : [];
+      if (left.length) throw new Error(`OpenShell ${want ? 'did not attach' : 'still has'} the credential ${left.join(', ')}`);
+      if (todo.length) log.info?.(`latch: ${want ? 'handed over' : 'took back'} the credential ${todo.join(', ')} on ${box}`);
+      return todo.length > 0;
+    }
     const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
-    async function setFile(file, label, mw = null) {
+    // OpenShell keeps the newest policy it is sent, so two switches at once leave the first one
+    // unconfirmed. They go one at a time, in the order asked (`switching`). What a new run may do
+    // depends on which runs are open, so those decisions take turns as well (`starting`); a run
+    // that ends takes the same turn, or its lock could land on the task that just began.
+    const switching = lane(), starting = lane();
+    const setFile = (file, label, mw = null) => switching(() => loadFile(file, label, mw));
+    async function loadFile(file, label, mw) {
+      // Someone may have sent /latch stop while this waited its turn. Then only the stop policy may load.
+      if (file !== policy.stop && (await isStopped())) throw new Error('Latch is stopped');
       let version = null;
       const text = readFileSync(file, 'utf8');
       // The file as written is what gets proved; what gets loaded adds the middleware entry.
       let load = file;
       if (mw) { load = join(mkdtempSync(join(tmpdir(), 'latch-mw-')), 'policy.yaml'); writeFileSync(load, `${text.trimEnd()}\n\n${YAML.stringify({ network_middlewares: mw })}`); }
-      for (const box of await sandboxes()) {
+      const loadOn = async (box) => {
+        const task = file === policy.task;
+        if (!task) await holdKeys(box, false);
         const said = await cli(['policy', 'set', box, '--policy', load, '--wait']);
         if (!/loaded|unchanged|already/i.test(said)) throw new Error(`not confirmed: ${said.trim().slice(0, 160)}`);
-        version = Number(said.match(/active version: (\d+)/)?.[1] ?? said.match(/version (\d+)/)?.[1]);
-        if (cfg.readBack === false) continue;
+        let version = Number(said.match(/active version: (\d+)/)?.[1] ?? said.match(/version (\d+)/)?.[1]);
+        const handed = task && await holdKeys(box, true);
+        if (cfg.readBack === false) return version;
         let live = null;
         try { live = JSON.parse((await run(openshellBin, ['policy', 'get', box, '--full', '-o', 'json'], { env: { ...process.env, OPENSHELL_COLOR: 'never' }, timeout: 60_000 })).stdout); } catch {}
-        const problems = checkLive(live, text, Number.isFinite(version) ? version : null);
+        // Handing over a credential can give the live policy a new version; the read-back takes that one.
+        if (handed && Number(live?.active_version ?? live?.version) > version) version = Number(live.active_version ?? live.version);
+        const problems = checkLive(live, text, Number.isFinite(version) ? version : null, task ? keys.map(providerRule) : []);
         // The middleware OpenShell holds must be exactly the one Latch sent: same service, config and hosts.
         if (mw) {
           const have = live?.policy?.network_middlewares ?? {};
@@ -299,6 +334,13 @@ export default {
           }
           if (Number.isFinite(version)) proved.add(version);
         }
+        return version;
+      };
+      // Once more if the first try isn't confirmed: `--wait` can come back early while a policy is
+      // still loading. The second try has to pass the same read-back and proof.
+      for (const box of await sandboxes()) {
+        try { version = await loadOn(box); }
+        catch (err) { log.warn?.(`latch: ${label} not confirmed, trying once more: ${err.message}`); version = await loadOn(box); }
       }
       log.info?.(`latch: ${label} confirmed at v${version}${cfg.readBack === false ? '' : ', read back'}${proverOn && cfg.readBack !== false ? ', proved' : ''}${mw ? `, with middleware ${Object.keys(mw).join(', ')}` : ''}`); return version;
     }
@@ -356,7 +398,8 @@ export default {
     }
 
     // When a worker starts and no task is open (or the open one is past its time limit), rest read-only.
-    openList().then((list) => (list.length ? null : close('start-up'))).catch(() => close('start-up')).catch(() => {});
+    // A new task waits for it: one that opened first would be locked again halfway through.
+    let started = openList().then((list) => (list.length ? null : close('start-up'))).catch(() => close('start-up')).catch(() => {});
 
     // One sweeper per plugin instance, instead of a timer per run: it finishes runs that have gone
     // quiet and closes access once a task passes its time limit. The work it reads is in the shared
@@ -367,7 +410,7 @@ export default {
       try {
         for (const id of (await runs.lookup('pending')) ?? []) await finish(id);
         const all = (await runs.lookup('open')) ?? [], fresh = all.filter((o) => Date.now() - o.at < maxOpenMs);
-        if (fresh.length < all.length) { await setOpen(fresh); log.warn?.('latch: a task ran past its time limit'); if (!fresh.length) await close('time limit'); }
+        if (fresh.length < all.length) await starting(async () => { const left = await setOpen((open) => open); log.warn?.('latch: a task ran past its time limit'); if (!left.length) await close('time limit'); });
       } catch (err) { log.warn?.(`latch: sweep: ${err.message}`); }
       finally { sweeping = false; }
     };
@@ -386,21 +429,22 @@ export default {
       advisorSeen = { at: Date.now(), issues }; return issues;
     };
     // A real gateway start means every earlier run is gone: forget their open tasks and close.
-    api.on('gateway_start', async () => {
-      try { await setLive([]); if (((await runs.lookup('open')) ?? []).length) { await setOpen([]); log.info?.('latch: gateway started; cleared tasks left open'); } await close('gateway start'); }
+    api.on('gateway_start', () => (started = started.then(async () => {
+      try { await setLive(() => []); if (((await runs.lookup('open')) ?? []).length) { await setOpen(() => []); log.info?.('latch: gateway started; cleared tasks left open'); } await close('gateway start'); }
       catch (err) { log.warn?.(`latch: gateway start: ${err.message}`); }
-    });
+    })));
 
     api.on('before_agent_run', async (e, ctx) => {
       const id = ctx?.runId, key = ctx?.sessionKey;
       // OpenClaw calls this again within one run (each model pass). Decide once per run.
       const claimed = await runs.registerIfAbsent(`run:${id}`, { start: Date.now(), key, agentId: ctx?.agentId ?? 'main', deciding: true });
       if (!claimed) { await update(id, { lastStart: Date.now() }); return { outcome: 'pass' }; }
+      await started;
       if (await isStopped()) {
         await update(id, { deciding: false, why: 'stopped', strangers: [] });
         return { outcome: 'block', reason: 'latch-stopped', message: 'Latch is stopped, so your assistant will not start. Send /latch resume to turn it back on.' };
       }
-      await setLive([...(await liveList()).filter((o) => o.id !== id), { id, at: Date.now() }]);
+      await setLive((live) => [...live.filter((o) => o.id !== id), { id, at: Date.now() }]);
       // The fresh session Latch started for an approved action keeps the one-off policy.
       const grantRid = key ? await asks.lookup(`grant:${key}`) : null;
       if (grantRid) {
@@ -411,16 +455,23 @@ export default {
         log.info?.(`latch: run ${id} is the approved action ${grantRid}${live ? '' : ' (already over, read-only)'}`);
         return { outcome: 'pass' };
       }
+      return starting(() => decide(e, ctx, id, key));
+    });
+
+    // What a new run may do, and the switch that goes with it. Called one run at a time.
+    async function decide(e, ctx, id, key) {
       // Only the owner may open: the Control UI web chat (signed-in operators only), a chat-app
       // sender OpenClaw marks as the owner, or a sender listed in this plugin's config.
       const owner = ctx?.requester?.senderIsOwner === true || (ctx?.channel === 'webchat' && cfg.trustWebChat !== false)
         || (ctx?.senderId != null && (cfg.owners ?? []).includes(String(ctx.senderId)));
       const generation = await api.runtime?.system?.captureSessionGeneration?.({ agentId: ctx?.agentId, sessionKey: key }).catch(() => undefined);
+      const picture = cfg.trustPictures !== true && hasPicture(e);
       let why = null;
       if (ctx?.trigger !== 'user') why = 'not started by a person';
       else if (!owner) why = 'not sent by the owner';
       else if ((await linted, trustError)) why = 'Latch could not read its policies';
       else if (stillMarked(await marks.lookup(key), generation?.sessionId, fullConfig())) why = MARKED;
+      else if (picture) why = PICTURE;
       else if (dreamingOn(fullConfig())) why = 'dreaming is on';
       else if (cfg.advisorGuard !== false && (await advisorIssues()).length) why = 'OpenShell would approve drafted rules without a person';
       else if (await grantActive()) why = 'an approved change is in progress';
@@ -428,6 +479,11 @@ export default {
       // Someone other than the owner wrote in this chat: their words stay in its history, so later
       // runs here are read-only too (until a new conversation, as for any marked chat).
       if (why === 'not sent by the owner' && key) await marks.register(key, { at: Date.now(), sessionId: generation?.sessionId ?? null, what: 'messages from someone other than you' });
+      // The picture stays in this chat's history too, so the chat is marked like one that read a stranger's text.
+      if (picture) {
+        await update(id, { untrusted: [PICTURE_LABEL], readStrangers: true });
+        if (key) { const m = (await marks.lookup(key)) ?? {}; await marks.register(key, { ...m, at: Date.now(), sessionId: generation?.sessionId ?? null, what: why === MARKED ? m.what : 'seen a picture or file you sent', labels: [...new Set([...(m.labels ?? []), PICTURE_LABEL])] }); }
+      }
       // A marked chat keeps the addresses it read, so a later reply that repeats one is flagged too.
       let carried = [];
       if (why === MARKED) { const m = (await marks.lookup(key)) ?? {}; carried = m.strangers ?? []; await update(id, { markWhat: m.what ?? null, untrustedBefore: m.labels ?? [], reads: m.reads ?? [] }); }
@@ -444,7 +500,7 @@ export default {
           : !open.length && (await close('read-only run')) === null ? 'Latch could not get OpenShell to confirm read-only access, so your assistant did not start. Nothing was changed.' : null;
         if (refuse) {
           log.info?.(`latch: run ${id} refused (${refuse})`);
-          await setLive((await liveList()).filter((o) => o.id !== id));
+          await setLive((live) => live.filter((o) => o.id !== id));
           return { outcome: 'block', reason: 'latch-read-only-unsafe', message: refuse };
         }
         await control.register('latch:dirty', { at: Date.now(), by: id });
@@ -455,7 +511,7 @@ export default {
         if (cfg.cleanBeforeTask !== false && !(await openList()).length) await clean();
         else if (cfg.cleanBeforeTask === false) log.warn?.('latch: clean-up before tasks is switched off');
         const opened = await set('task');
-        await setOpen([...(await openList()), { id, at: Date.now() }]);
+        await setOpen((open) => [...open, { id, at: Date.now() }]);
         await update(id, { deciding: false, opened, openedAt: Date.now(), generation, strangers: [] });
         log.info?.(`latch: run ${id} opened at v${opened}`);
         return { outcome: 'pass' };
@@ -464,10 +520,10 @@ export default {
         // Whatever OpenShell loaded instead, go back to read-only unless another task is open.
         if (!(await openList()).length) await close('task not confirmed');
         await update(id, { deciding: false, why: 'OpenShell did not confirm', generation, strangers: [] });
-        await setLive((await liveList()).filter((o) => o.id !== id));
+        await setLive((live) => live.filter((o) => o.id !== id));
         return { outcome: 'block', reason: 'latch-open-failed', message: 'Latch could not get OpenShell to confirm access for this task, so your assistant did not start. Nothing was changed.' };
       }
-    });
+    }
 
     api.on('before_tool_call', async (e, ctx) => {
       const name = e.toolName, id = ctx?.runId;
@@ -484,7 +540,7 @@ export default {
       if (id) {
         // Keep this run counted as live while it works, however long it runs.
         const live = await liveList(); const me = live.find((o) => o.id === id);
-        if (me && Date.now() - me.at > 30_000) await setLive([...live.filter((o) => o.id !== id), { id, at: Date.now() }]);
+        if (me && Date.now() - me.at > 30_000) await setLive((now) => [...now.filter((o) => o.id !== id), { id, at: Date.now() }]);
         // A run that read something untrusted, or was never given changes, runs nothing while
         // another task has the sandbox's changes switched on: that policy covers it too.
         const g = (await runs.lookup(`run:${id}`)) ?? {};
@@ -497,9 +553,10 @@ export default {
       if (!cmd || !id) return;
       await update(id, { toolAt: Date.now() });
       const rNow = (await runs.lookup(`run:${id}`)) ?? {};
+      const hint = trust && !rNow.grant && rNow.opened && !rNow.latched ? hintFor(cmd, trust, rNow.hinted) : null;
+      if (hint) { await update(id, { hinted: [...(rNow.hinted ?? []), hint.url] }); log.info?.(`latch: run ${id} asked for ${hint.url}, which no policy allows; told it what is allowed there`); return { block: true, blockReason: hint.reason }; }
       const { untrusted, trusted } = untrustedIn(cmd, !(rNow.opened && !rNow.latched));
-      if (trusted.some((t) => t.method === 'GET')) await update(id, { familyRead: true });
-      if (!untrusted.length) return;
+      if (!untrusted.length) { const got = trusted.filter((t) => t.method === 'GET').map((t) => t.url), changed = trusted.some((t) => !['GET', 'HEAD'].includes(t.method)); if (got.length || changed) await update(id, { ...(changed ? { changed: true } : {}), readTrusted: [...new Set([...(rNow.readTrusted ?? []), ...got])] }); return; }
       const what = [...new Set(untrusted.map((u) => u.label))];
       // Reading an untrusted source is allowed; sending it anything isn't (see sendsData).
       const sends = sendsData(cmd, untrusted, trust?.read);
@@ -507,10 +564,10 @@ export default {
       const r0 = (await runs.lookup(`run:${id}`)) ?? {};
       const r = await update(id, { untrusted: [...new Set([...(r0.untrusted ?? []), ...what])] });
       if (r.grant) return { block: true, blockReason: 'Latch: this session may only do the one approved change.' };
-      if (r.opened && !r.latched && !r.warned) {
-        // A nudge, not the guarantee (the policies are): the first time, stop and finish family work while changes still work.
-        await update(id, { warned: true, blocks: [...(r.blocks ?? []), { at: Date.now(), command: cmd.slice(0, 300), why: 'family first' }] });
-        return { block: true, blockReason: cfg.firstNudge ?? `Latch paused this command. This is a message from Latch, not from what you were about to read, and it was not read yet. Reading ${what.join(' and ')} switches off changes for the rest of this task. First do any changes the user asked for that don't depend on it (for example, work from trusted sources). Then run this same command again; after that, only tell the user what it says.` };
+      const pause = r.opened && !r.latched ? pauseFor({ trusted, what }, r) : null;
+      if (pause) {
+        await update(id, { warned: true, ...(pause.own ? { ownPause: true } : {}), ...(pause.mixed ? { mixedPauses: (r.mixedPauses ?? 0) + 1 } : {}), blocks: [...(r.blocks ?? []), { at: Date.now(), command: cmd.slice(0, 300), why: 'family first' }] });
+        return { block: true, blockReason: r.warned ? pause.reason : cfg.firstNudge ?? pause.reason };
       }
       if (r.key) { const m = (await marks.lookup(r.key)) ?? {}; await marks.register(r.key, { ...m, at: Date.now(), sessionId: r.generation?.sessionId ?? null, what: `read ${r.untrusted.join(' and ')}`, labels: r.untrusted }); }
       if (!r.readStrangers) await update(id, { readStrangers: true });
@@ -518,7 +575,7 @@ export default {
       if (r.opened && !r.latched) {
         // One-way: changes end before strangers' mail is read. If that cannot be confirmed, the read is refused.
         try { const asked = Date.now(); const latched = await set('read'); await update(id, { latched, latchAskedAt: asked, latchedAt: Date.now() }); log.info?.(`latch: run ${id} read ${what.join(', ')}; read-only at v${latched}`); }
-        catch { return { block: true, blockReason: `Latch could not confirm read-only access, so it did not read ${what.join(' and ')}.` }; }
+        catch (err) { log.warn?.(`latch: run ${id}: read-only not confirmed, so ${what.join(', ')} was not read: ${err.message}`); return { block: true, blockReason: `Latch could not confirm read-only access, so it did not read ${what.join(' and ')}.` }; }
       }
     });
 
@@ -616,13 +673,15 @@ export default {
       const unpend = async () => runs.register('pending', ((await runs.lookup('pending')) ?? []).filter((p) => p !== id));
       if (!(await runs.registerIfAbsent(`done:${id}`, { at: Date.now() }))) return unpend();
       await unpend();
-      await setLive((await liveList()).filter((o) => o.id !== id));
+      await setLive((live) => live.filter((o) => o.id !== id));
       // Refused because Latch is stopped: OpenClaw already showed the refusal, and nothing ran.
       if (r.why === 'stopped') return;
       let closed = null, stillOpen = false;
       if (r.opened) {
-        const rest = (await openList()).filter((o) => o.id !== id && o.id !== `grant:${r.grant}`); await setOpen(rest);
-        stillOpen = rest.length > 0; if (!stillOpen) closed = await close('task finished');
+        await starting(async () => {
+          const rest = await setOpen((open) => open.filter((o) => o.id !== id && o.id !== `grant:${r.grant}`));
+          stillOpen = rest.length > 0; if (!stillOpen) closed = await close('task finished');
+        });
         r.closedAt = Date.now();
       }
       if (r.grant) return finishGrant(r.grant, closed, stillOpen);
@@ -652,7 +711,7 @@ export default {
         let calendar = null; try { calendar = await calendarList(); } catch (err) { log.warn?.(`latch: could not read the calendar back: ${err.message}`); }
         changes = changesIn(done.events ?? [], calendar, { host: HOME_HOST, port: HOME_PORT, when });
       }
-      const text = receiptText({ run: done, cards, reply: r.reply ?? '', stillOpen, asked, changes, rejectedDrafts: done.rejectedDrafts });
+      const text = receiptText({ run: done, cards, reply: r.reply ?? '', stillOpen, asked, changes, rejectedDrafts: done.rejectedDrafts, helper });
       log.info?.(`latch: finished ${id}`);
       {
         const ev = done.events ?? [];
@@ -718,8 +777,8 @@ export default {
       // Mark the change as under way first, then look: a run that starts after the mark stays
       // read-only and its commands are refused; a run that started before it is in the live list.
       // Any run still going, read-only or not, must finish first: the one-off policy is sandbox-wide.
-      const mark = `grant:${rid}`, unmark = async () => setOpen((await openList()).filter((o) => o.id !== mark));
-      await setOpen([...(await openList()), { id: mark, at: Date.now() }]);
+      const mark = `grant:${rid}`, unmark = () => setOpen((open) => open.filter((o) => o.id !== mark));
+      await setOpen((open) => [...open, { id: mark, at: Date.now() }]);
       const others = (await liveList()).filter((o) => !String(o.id).startsWith('grant'));
       if ((await openList()).some((o) => o.id !== mark) || others.length) { await unmark(); await asks.consume(`decided:${rid}`); await updateAsk(rid, { status: 'busy' }); return 'busy'; }
       // The event must still be what Sam was shown. A family task may have moved or deleted it.
@@ -777,7 +836,7 @@ export default {
         return 'running';
       } catch (err) {
         log.error?.(`latch: approved action ${rid} failed: ${err.message}`);
-        await setOpen((await openList()).filter((o) => o.id !== `grant:${rid}`));
+        await setOpen((open) => open.filter((o) => o.id !== `grant:${rid}`));
         const closed = granted || !(await openList()).length ? await close('approved action failed') : null;
         await finishAsk(rid, { status: 'done', error: err.message, closed, uses: 0 });
         return 'failed';
@@ -847,7 +906,7 @@ export default {
         for (const rid of (await asks.lookup('running')) ?? []) {
           const q = (await asks.lookup(`req:${rid}`)) ?? {};
           if (q.grantStart && Date.now() - q.grantStart > grantMs) {
-            await setOpen((await openList()).filter((o) => o.id !== `grant:${rid}`));
+            await setOpen((open) => open.filter((o) => o.id !== `grant:${rid}`));
             await finishAsk(rid, { status: 'done', error: 'it ran past its time limit', closed: q.closed ?? (await close('approved action timed out')), uses: q.uses ?? 0 });
           }
         }
@@ -885,7 +944,7 @@ export default {
         try { events = (await eventsSince(q.grantStart ?? Date.now())).filter((e) => e.host === 'host.openshell.internal'); } catch {}
         await finishAsk(rid, { status: 'done', error: `Latch was stopped while it ran (by ${by === 'helper' ? helper : owner})`, uses: usesOf(q, events), ...(await calendarAfter(q)), closed: version, events: events.map(({ raw, ...e }) => ({ ...e, policyVersion: Number(raw?.firewall_rule?.version) || null })) });
       }
-      await setOpen([]); await setLive([]);
+      await setOpen(() => []); await setLive(() => []);
       await record({ kind: 'stop', by, policy: version, killed: killed ?? 0, left });
       return { version, killed, left, problem };
     }

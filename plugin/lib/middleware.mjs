@@ -10,21 +10,27 @@
 //       other request to the host is refused, and so is a second.
 //   { mode: 'read', untrusted: [{ port, path }] }   Reads from addresses the task doesn't trust:
 //       no query string and no body, so a read can't carry data out in its address.
-//   { mode: 'guard', untrusted: [{ host, port?, path? }], queries? }   For any agent, no plugin
+//   { mode: 'guard', untrusted: [{ host, port?, path? }], trusted?: [{ host, port?, path }], queries? }   For any agent, no plugin
 //       needed: once a sandbox has read an untrusted address, every change from it is refused until
 //       a person on the host turns changes back on (guard.mjs).
 //
-// It speaks OpenShell 0.1.12's supervisor-middleware protocol 1.0 with the single-request
-// (legacy) HTTP hook. Protos: plugin/proto/, copied from OpenShell (Apache-2.0).
+// It speaks OpenShell's supervisor-middleware protocol 1.0, with the HTTP hooks OpenShell has had
+// since 0.1.9 (`hooks: 'http'`) or the older single-request hook, which goes away in OpenShell 0.2.0
+// (`hooks: 'legacy'`). The old hook gets each request whole, up to 64 KB. With the HTTP hooks Latch
+// asks for a body only when the answer depends on it. A change under the guard is passed on as it
+// streams, with no size limit, and Latch looks again before the last byte: an upload that was
+// already open when the sandbox read something untrusted is cut off, not finished.
+// Protos: plugin/proto/, copied from OpenShell (Apache-2.0).
 import { readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs';
 import { createPublicKey, verify as verifySig, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
-import { checkGuardConfig, decideGuard, guardState } from './guard.mjs';
+import { checkGuardConfig, COMPRESSED_CODE, decideGuard, guardState, OFF_CODE, onlyReads, overrides, suspect, tellText, under } from './guard.mjs';
+import { askKind } from './asks.mjs';
 
 const PROTO_DIR = fileURLToPath(new URL('../proto/', import.meta.url));
-const CONTRACT = 'openshell.supervisor-middleware.contract';
+const CONTRACT = 'openshell.supervisor-middleware.contract', HTTP_HOOKS = 'openshell.supervisor-middleware.http-hooks', WHOLE_BODY = 'HTTP_BODY_MODE_WHOLE_BODY', DUPLEX = 'HTTP_BODY_MODE_DUPLEX';
 const OP = { HTTP_REQUEST: 'SUPERVISOR_MIDDLEWARE_OPERATION_HTTP_REQUEST' };
 const PHASE = 'SUPERVISOR_MIDDLEWARE_PHASE_PRE_CREDENTIALS';
 const GRANT_ID = /^[a-z0-9-]{8,80}$/;
@@ -79,8 +85,12 @@ const same = (a, b) => {
   return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]));
 };
 
-// A path pattern as Latch writes them: exact, or ending in /** for everything below.
-const pathMatches = (pattern, path) => pattern == null || pattern === path || (pattern.endsWith('/**') && (path === pattern.slice(0, -3) || path.startsWith(pattern.slice(0, -2))));
+const readHits = (config, t) => config.untrusted.some((u) => (u.port == null || Number(u.port) === Number(t.port)) && under(u.path, t.path));
+
+// Whether the answer can depend on what is in the request's body. For the guard that is any body on
+// its way to an untrusted address: the request counts as a read only once all of it has been sent.
+// A GraphQL body says whether it asks or changes; a git fetch only asks, whatever is in it.
+export const bodyMatters = (config, t) => (checkConfig(config) ? false : config.mode === 'grant' ? config.body != null || config.bodySha256 != null : config.mode === 'read' ? readHits(config, t) : askKind(t) === 'graphql' || (askKind(t) !== 'git' && suspect(config, t)));
 
 // The decision for one request. `used` is the set of grant ids already spent; the caller saves it.
 export function decide(config, target, body, used, now = Date.now(), context = {}) {
@@ -88,13 +98,12 @@ export function decide(config, target, body, used, now = Date.now(), context = {
   if (why) return { allow: false, code: 'latch_bad_config', reason: why };
   const method = String(target.method ?? '').toUpperCase(), path = String(target.path ?? ''), query = String(target.query ?? '');
   if (config.mode === 'read') {
-    const hit = config.untrusted.some((u) => (u.port == null || Number(u.port) === Number(target.port)) && pathMatches(u.path, path));
-    if (!hit) return { allow: true, code: 'latch_read_trusted' };
+    if (!readHits(config, target)) return { allow: true, code: 'latch_read_trusted' };
     if (query) return { allow: false, code: 'latch_query_to_untrusted', reason: 'a query string to an address the task does not trust' };
     if (body?.length) return { allow: false, code: 'latch_body_to_untrusted', reason: 'a body to an address the task does not trust' };
     return { allow: true, code: 'latch_read_plain' };
   }
-  if (config.mode === 'guard') return decideGuard(config, target, body, context.off);
+  if (config.mode === 'guard') return decideGuard(config, target, body, context.off, context.paused);
   // grant
   if (used.has(config.id)) return { allow: false, code: 'latch_grant_used', reason: 'Sam\'s change was already made' };
   if (now > Number(config.expiresAt)) return { allow: false, code: 'latch_grant_expired', reason: 'Sam\'s yes has expired' };
@@ -139,11 +148,14 @@ export function checkToken(header, { publicKey, issuer, audience, now = Date.now
 }
 
 // The gRPC service. `log` gets one line per decision (no bodies, no headers).
+// `tell(text)` is called when the guard refuses a change after an untrusted read: once per address,
+// five times at most until the reset, and it can't hold up or change the answer.
 // With `auth` ({ publicKey, issuer, audience }), every call must carry a valid OpenShell token:
 // Describe and ValidateConfig from the gateway or a supervisor, each request check from the supervisor of the
 // very sandbox the request came from. With `tls` ({ cert, key }), it serves TLS; OpenShell sends
 // tokens only over TLS.
-export function createMiddleware({ usedFile = null, guardFile = undefined, log = () => {}, clock = () => Date.now(), version = '0.1.0', auth = null, tls = null } = {}) {
+export function createMiddleware({ usedFile = null, guardFile = undefined, log = () => {}, clock = () => Date.now(), version = '0.1.0', auth = null, tls = null, hooks = 'legacy', tell = null } = {}) {
+  if (!['http', 'legacy'].includes(hooks)) throw new Error(`hooks must be http or legacy, not ${hooks}`);
   const authOf = auth && { ...auth, publicKey: createPublicKey(auth.publicKey) };
   // Throws if the call isn't from OpenShell; logs the refusal (never the token).
   const caller = (call, want, what) => {
@@ -155,27 +167,45 @@ export function createMiddleware({ usedFile = null, guardFile = undefined, log =
   const pkg = grpc.loadPackageDefinition(def).openshell.middleware.v1;
   const used = new Set(usedFile && existsSync(usedFile) ? JSON.parse(readFileSync(usedFile, 'utf8')) : []);
   const save = () => { if (!usedFile) return; writeFileSync(`${usedFile}.tmp`, JSON.stringify([...used].slice(-500))); renameSync(`${usedFile}.tmp`, usedFile); };
-  const meta = { protocolVersion: { major: 1, minor: 0 }, implementationName: 'latch', implementationVersion: version, supportedCapabilities: [CONTRACT], requiredCapabilities: [CONTRACT] };
+  const meta = { protocolVersion: { major: 1, minor: 0 }, implementationName: 'latch', implementationVersion: version, supportedCapabilities: hooks === 'http' ? [CONTRACT, HTTP_HOOKS] : [CONTRACT], requiredCapabilities: hooks === 'http' ? [CONTRACT, HTTP_HOOKS] : [CONTRACT] };
   const guard = guardState(guardFile);
   // The guard's answer depends on what this sandbox has read before. The mark is saved before the
   // read is let through; if the state can't be read or saved, or the sandbox is unknown, the
   // answer is no.
-  const guarded = (config, t, body, id) => {
+  const told = new Map();
+  const tellOnce = (id, off, t, name) => {
+    const key = `${id} ${off.at}`, seen = told.get(key) ?? new Set(), what = `${t.method} ${t.host}${t.path}`;
+    if (seen.has(what) || seen.size >= 5) return;
+    told.set(key, seen.add(what)); if (told.size > 200) told.delete(told.keys().next().value);
+    try { tell(tellText(off, t, name)); } catch (err) { log({ at: clock(), tell: 'failed', why: err.message }); }
+  };
+  const guarded = (config, t, body, id, name) => {
     if (!id) return { allow: false, code: 'latch_unknown_sandbox', reason: 'OpenShell named no sandbox' };
     try {
-      const d = decide(config, t, body, used, clock(), { off: guard.get(id) });
+      const d = decide(config, t, body, used, clock(), { off: guard.get(id), paused: guard.paused(id, clock()) });
+      if (d.pause) guard.pause(id, clock());
       if (d.mark) guard.mark(id, t, clock());
       if (!d.allow) guard.refuse(id, t);
+      if (tell && d.code === OFF_CODE) tellOnce(id, guard.get(id), t, name);
       return d;
     } catch (err) { log({ at: clock(), guard: 'state', why: err.message }); return { allow: false, code: 'latch_state_unreadable', reason: 'Latch could not read or save what this sandbox has read' }; }
   };
+  // One answer, saved if it spends Sam's yes, and logged: no body, no headers.
+  const record = (config, t, context, d) => { const line = { at: clock(), mode: config?.mode ?? null, method: t.method, host: t.host, port: t.port, path: Buffer.from(String(t.path ?? '').slice(0, 500)).toString(), query: Boolean(t.query), allow: d.allow, code: d.code, binary: context?.originatingProcess?.binary ?? null }; decisions.push(line); if (decisions.length > 1000) decisions.splice(0, 500); log(line); return d; };
+  const answer = (config, t, body, context) => {
+    const d = config?.mode === 'guard' ? guarded(config, t, body, context?.sandboxId, context?.sandbox) : decide(config, t, body, used, clock(), context ?? {});
+    if (d.spend) save();
+    return record(config, t, context, d);
+  };
+  const refused = (config, t, context, code, reason) => record(config, t, context, { allow: false, code, reason });
   const server = new grpc.Server({ 'grpc.max_receive_message_length': 4.5 * 1024 * 1024, 'grpc.max_send_message_length': 4.5 * 1024 * 1024 });
-  const decisions = [];
+  const decisions = [];   // the latest, for tests and callers in this process
   server.addService(pkg.SupervisorMiddleware.service, {
     Describe(call, cb) {
       try { caller(call, {}, 'Describe'); } catch (err) { return cb(err); }
       const g = call.request.gateway;
       if (g && g.requiredCapabilities?.some((c) => c !== CONTRACT && !meta.supportedCapabilities.includes(c))) return cb({ code: grpc.status.FAILED_PRECONDITION, details: 'unsupported capability' });
+      if (hooks === 'http' && g && !g.supportedCapabilities?.includes(HTTP_HOOKS)) { log({ at: clock(), refused: 'Describe', why: 'this OpenShell has no HTTP hooks (0.1.9 or later): run latch serve --hooks legacy' }); return cb({ code: grpc.status.FAILED_PRECONDITION, details: 'this OpenShell has no HTTP hooks: run latch serve --hooks legacy' }); }
       cb(null, { name: 'latch', serviceVersion: version, bindings: [{ operation: OP.HTTP_REQUEST, phase: PHASE, maxPayloadBytes: 65536 }], expectedAudience: auth?.audience ?? '', extension: meta });
     },
     ValidateConfig(call, cb) {
@@ -184,17 +214,58 @@ export function createMiddleware({ usedFile = null, guardFile = undefined, log =
       cb(null, { valid: !why, reason: why ?? '' });
     },
     EvaluateHttpRequest(call, cb) {
-      const r = call.request, t = r.target ?? {};
+      const r = call.request, t = { ...(r.target ?? {}), override: overrides(r.headers) };
       // The token must be the supervisor's own, for the sandbox this request came from.
       try { caller(call, { kind: 'supervisor', sandboxId: r.context?.sandboxId }, 'EvaluateHttpRequest'); } catch (err) { return cb(err); }
-      const config = fromStruct(r.config);
-      const d = config?.mode === 'guard' ? guarded(config, t, r.body, r.context?.sandboxId) : decide(config, t, r.body, used, clock(), r.context ?? {});
-      if (d.spend) save();
-      const line = { at: clock(), mode: fromStruct(r.config)?.mode ?? null, method: t.method, host: t.host, port: t.port, path: t.path, query: Boolean(t.query), allow: d.allow, code: d.code, binary: r.context?.originatingProcess?.binary ?? null };
-      decisions.push(line); log(line);
+      const d = answer(fromStruct(r.config), t, r.body, r.context);
       cb(null, { decision: d.allow ? 'DECISION_ALLOW' : 'DECISION_DENY', reason: d.reason ?? '', reasonCode: d.allow ? '' : d.code, hasBody: false, body: Buffer.alloc(0), headerMutations: [], findings: [], metadata: {} });
     },
     EvaluateWebSocketSession(call) { call.end(); },
+  });
+  // One stream per request: its address and headers first, then its body if Latch asks for it.
+  if (hooks === 'http') server.addService(pkg.HttpHooks.service, {
+    EvaluateHttpRequestHook(call) {
+      let held = null, over = false;
+      const stop = (code, details) => { over = true; call.emit('error', { code, details }); };
+      const no = (d) => { over = true; call.write({ deny: { diagnostics: { reason: d.reason ?? '', reasonCode: d.code } } }); call.end(); };
+      const say = (d, ok) => { if (!d.allow) return no(d); over = true; call.write(ok); call.end(); };
+      // Asked again while a change streams: null, or the refusal if changes went off meanwhile.
+      const again = () => { const { config, t, context } = held, id = context?.sandboxId; let off; try { off = guard.get(id); } catch { off = true; } return off ? answer(config, t, null, context) : null; };
+      const event = (ev) => {
+        if (ev.preflight && !held) {
+          const p = ev.preflight, t = { ...(p.request?.target ?? {}), override: overrides(p.request?.headers) }, config = fromStruct(p.config), context = p.context, modes = p.permittedBodyModes ?? [], empty = p.declaredBodyBytes === 0;
+          try { caller(call, { kind: 'supervisor', sandboxId: context?.sandboxId }, 'EvaluateHttpRequestHook'); } catch (err) { return stop(err.code, err.message); }
+          const pass = { preflightResult: { continueWithoutBody: {} } };
+          if (!empty && bodyMatters(config, t)) {
+            // Compressed or too large to read: an answer that depends on the body can only be no.
+            if (!modes.includes(WHOLE_BODY)) return no(refused(config, t, context, 'latch_body_unreadable', 'Latch could not read the body this answer depends on'));
+            held = { config, t, context, whole: true };
+            return call.write({ preflightResult: { inspect: { wholeBody: { maxBodyBytes: p.limits.maxWholeBodyBytes } } } });
+          }
+          // OpenShell shows Latch no compressed body, so a compressed change can't be watched.
+          const watch = !empty && config?.mode === 'guard' && !onlyReads(t) && askKind(t) !== 'git', d = answer(config, t, null, context);
+          if (!d.allow || !watch) return say(d, pass);
+          if (!modes.includes(DUPLEX)) return no(refused(config, t, context, COMPRESSED_CODE, 'OpenShell can\'t show Latch a compressed body'));
+          held = { config, t, context, length: p.declaredBodyBytes };
+          return call.write({ preflightResult: { inspect: { duplex: {} } } });
+        }
+        if (ev.sessionEnd) { over = true; return call.end(); }
+        if (held?.whole && ev.wholeBody) return say(answer(held.config, held.t, ev.wholeBody.data, held.context), { wholeBodyResult: { unchanged: {} } });
+        if (held && !held.whole && !held.begun && ev.begin) { const d = again(); if (d) return no(d); held.begun = true; return call.write({ outputStart: held.length > 0 ? { outputBodyBytes: held.length } : {} }); }
+        if (held?.whole && ev.begin) return undefined;
+        if (held?.begun && (ev.inputChunk || ev.inputEnd)) {
+          const d = again(); if (d) return no(d);
+          if (ev.inputEnd) { over = true; call.write({ finish: {} }); return call.end(); }
+          if (!call.write({ outputChunk: { data: ev.inputChunk.data } })) { call.pause(); call.once('drain', () => call.resume()); }
+          return undefined;
+        }
+        return stop(grpc.status.INVALID_ARGUMENT, 'not the event Latch expected');
+      };
+      call.on('data', (ev) => { if (over) return; try { event(ev); } catch (err) { log({ at: clock(), refused: 'EvaluateHttpRequestHook', why: err.message }); if (!over) stop(grpc.status.INTERNAL, 'Latch could not decide'); } });
+      call.on('end', () => { if (!over) { over = true; call.end(); } });
+      call.on('error', () => { over = true; });
+    },
+    EvaluateHttpResponseHook(call) { call.emit('error', { code: grpc.status.UNIMPLEMENTED, details: 'Latch checks requests, not responses' }); },
   });
   return {
     server, used, decisions, guard,

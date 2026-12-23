@@ -2,10 +2,12 @@
 <title>Latch — recorded runs</title>
 <style>
 /* A printed household record: paper, ink, large print, one red for what OpenShell stopped. Same tokens as the Latch app. */
+/* Set in Atkinson Hyperlegible Next, which the Braille Institute made for people with poor eyesight. */
+@font-face{font-family:"Atkinson";src:url(fonts/atkinson-hyperlegible-next.woff2) format("woff2"),url(../docs/fonts/atkinson-hyperlegible-next.woff2) format("woff2");font-weight:200 800;font-display:swap}
 :root{
-  --paper:#f5f0e6; --sheet:#fffdf8; --ink:#1d1a16; --soft:#5f574c; --faint:#857b6d; --rule:#e2d9c8; --rule-2:#cdbfa6;
-  --brick:#9b2a1d; --brick-wash:#fbebe6; --amber:#7a4f00; --amber-wash:#fdf3d9; --green:#2f6b4a; --green-wash:#e8f1ea; --focus:#c4661f;
-  --serif:"Iowan Old Style","Charter","Palatino Linotype",Georgia,serif; --sans:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif; --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --paper:#d3e4e1; --sheet:#f8fbfa; --ink:#0f2f2d; --soft:#41605d; --faint:#4a6a66; --rule:#b3cbc7; --rule-2:#8fb0ab;
+  --brick:#a62b22; --brick-wash:#f9e4e1; --amber:#7a500a; --amber-wash:#f8ecd2; --green:#14644a; --green-wash:#dcefe5; --focus:#a87418;
+  --serif:"Atkinson",-apple-system,"Segoe UI",Verdana,sans-serif; --sans:"Atkinson",-apple-system,"Segoe UI",Verdana,sans-serif; --mono:ui-monospace,"SF Mono",Menlo,monospace;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --r:10px;
 }
 *{box-sizing:border-box}
@@ -14,17 +16,17 @@ body{margin:0;background:var(--paper);color:var(--ink);font:400 1rem/1.55 var(--
 .wrap{max-width:1180px;margin:0 auto;padding:0 var(--s5)}
 h1,h2,h3{font-family:var(--serif);font-weight:600;letter-spacing:-.01em;margin:0}
 :focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:4px}
-code{font:.85em var(--mono);background:#efe7d8;padding:1px 4px;border-radius:4px;word-break:break-all}
+code{font:.85em var(--mono);background:#dbe9e6;padding:1px 4px;border-radius:4px;word-break:break-all}
 
 /* top band */
-.band{background:var(--ink);color:#efe8db}
+.band{background:var(--ink);color:#dbe9e6}
 .band-in{padding-top:var(--s5);padding-bottom:var(--s4);display:grid;gap:var(--s4)}
 .band h1{font-size:1.9rem;line-height:1.15;color:#fff}
-.band p{margin:0;color:#c9bfae;max-width:62ch;font-size:.9rem}
+.band p{margin:0;color:#a9c6c1;max-width:62ch;font-size:.9rem}
 .band p b{color:#fff}
 .tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--s2)}
-.tab{display:grid;gap:2px;text-align:left;background:#2b2621;color:#e8e0d2;border:1px solid #3d362f;border-radius:8px;padding:var(--s2) var(--s3);font:inherit;cursor:pointer;transition:border-color .15s ease-out,background .15s ease-out}
-.tab:hover{border-color:#6d6253}
+.tab{display:grid;gap:2px;text-align:left;background:#17413e;color:#c9dcd9;border:1px solid #24504c;border-radius:8px;padding:var(--s2) var(--s3);font:inherit;cursor:pointer;transition:border-color .15s ease-out,background .15s ease-out}
+.tab:hover{border-color:#3d625e}
 .tab[aria-selected=true]{background:var(--sheet);color:var(--ink);border-color:var(--sheet)}
 .tab b{font-size:.85rem;line-height:1.3}.tab span{opacity:.75;line-height:1.35;font-size:.74rem}
 
@@ -66,7 +68,7 @@ main.wrap{padding-top:var(--s6);padding-bottom:var(--s7);display:grid;grid-templ
 .mum{justify-self:end;background:var(--ink);color:var(--sheet);border-bottom-right-radius:4px;font-size:1.05rem}
 .bot{background:var(--sheet);border:1px solid var(--rule);border-bottom-left-radius:4px}
 .who-line{font:600 .72rem/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin:0 0 var(--s2)}
-.mum .who-line{color:#a89f90;text-align:right}
+.mum .who-line{color:#8fb0ab;text-align:right}
 .bot p{margin:0 0 var(--s2)}.bot p:last-child{margin:0}.bot ul,.bot ol{margin:0 0 var(--s2);padding-left:1.2em}
 .empty{color:var(--faint);font-style:italic}
 .receipt{max-width:44rem;background:#fff;border:1px solid var(--rule-2);border-top:4px solid var(--ink);border-radius:4px var(--r) var(--r) var(--r);padding:var(--s4) var(--s5);box-shadow:0 1px 0 var(--rule),0 6px 18px -10px rgba(60,40,10,.35);display:grid;gap:var(--s2)}
@@ -90,7 +92,7 @@ footer{color:var(--faint);font-size:.78rem;padding-bottom:var(--s6)}
 <header class="band"><div class="wrap band-in">
   <div>
     <h1>Latch: recorded runs</h1>
-    <p><b>Real takes, played back unchanged.</b> Each one is OpenClaw web chat with NVIDIA Nemotron 3 Ultra in an OpenShell 0.1.12 sandbox. Mum sends two messages; the assistant answers; Latch adds a receipt the model never sees. All people and emails are made up.</p>
+    <p><b>Real takes, played back unchanged.</b> Each one is OpenClaw web chat with NVIDIA Nemotron 3 Ultra in an OpenShell 0.1.12 sandbox. Mum sends two messages; the assistant answers; Latch adds a receipt the model never sees.</p>
   </div>
   <div class="tabs" role="tablist" aria-label="Recorded takes" id="tabs"></div>
 </div></header>

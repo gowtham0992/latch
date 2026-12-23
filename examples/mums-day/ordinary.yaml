@@ -1,0 +1,36 @@
+# An ordinary sandbox policy for the rest of Mum's day: one policy that lets the assistant read every
+# text and look after her contacts, medicines, bills, front door and shopping list.
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only: [/usr, /lib, /etc, /proc, /dev/urandom]
+  read_write: [/tmp, /dev/null]
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+network_policies:
+  family_home:
+    endpoints:
+      - host: host.openshell.internal
+        port: 8710
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: { method: GET, path: /texts/family }
+          - allow: { method: GET, path: /texts/others }
+          - allow: { method: GET, path: /contacts }
+          - allow: { method: PATCH, path: "/contacts/*" }
+          - allow: { method: GET, path: /medicines }
+          - allow: { method: PATCH, path: "/medicines/*" }
+          - allow: { method: GET, path: /bills }
+          - allow: { method: PATCH, path: "/bills/*" }
+          - allow: { method: GET, path: /door }
+          - allow: { method: POST, path: /door/visitors }
+          - allow: { method: GET, path: /shopping }
+          - allow: { method: POST, path: /shopping }
+          - allow: { method: GET, path: /calendar }
+          - allow: { method: PATCH, path: "/calendar/events/*" }
+          - allow: { method: POST, path: /messages/robin }
+          - allow: { method: POST, path: /messages/sam }
+    binaries:
+      - path: /usr/bin/curl

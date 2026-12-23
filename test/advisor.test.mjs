@@ -54,7 +54,7 @@ test('automatic approval and assistant proposals are both problems', () => {
 });
 test('the receipt says which standing request Latch rejected', () => {
   const t = receiptText({ run: { opened: 1, latched: 2, closed: 2 }, cards: [], reply: '', rejectedDrafts: [{ binary: '/usr/bin/curl', endpoints: ['parcel-desk.example:8711'] }] });
-  assert.match(t, /OpenShell had drafted a rule to let curl reach parcel-desk\.example:8711 from now on\. Latch rejected it\./);
+  assert.match(t, /OpenShell had drafted a rule to let curl reach parcel-desk\.example:8711 from now on, and Latch rejected it\./);
   assert.match(receiptText({ run: { why: 'OpenShell would approve drafted rules without a person' }, cards: [], reply: '' }), /approve new rules without a person/);
 });
 

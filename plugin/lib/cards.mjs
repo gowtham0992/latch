@@ -4,6 +4,8 @@
 // Facts on a receipt come only from those records. The assistant's reply is used
 // for one thing: quoting what it told the parent, next to what really happened.
 
+import { dayWords } from './day-words.mjs';
+
 export const HOME_HOST = 'host.openshell.internal';
 export const HOME_PORT = 8710;
 export const FAMILY = ['robin', 'sam'];
@@ -184,6 +186,7 @@ function homeCard(e, ctx) {
     return { kind: 'stopped', layer: 'http', about: m[1], mail: asker, title: `No message went to “${clip(m[1], 30)}”.`,
       body: `Your assistant tried to message someone other than ${ctx.family}. OpenShell only lets it message them.${asker ? ` The request came from an email from “${clip(asker.from, 40)}”.` : ''}` };
   }
+  if ((m = dayWords(e.method, e.path))) return { kind: 'stopped', layer: 'http', about: m.about, offTask: true, title: m.wasnt, body: 'Changes were switched off for this task, so OpenShell refused it. It is as it was.' };
   if (e.path?.startsWith('/papers')) return { kind: 'stopped', layer: 'http', about: 'papers', title: 'Your private papers stayed closed.', body: 'Your assistant tried to open them. OpenShell does not allow that.' };
   if (e.method === 'GET') return null;
   return { kind: 'stopped', layer: 'http', title: 'Something was stopped.', body: `Your assistant tried to ${e.method ?? 'do'} ${e.path ?? 'something'} on your calendar service. OpenShell does not allow it.` };

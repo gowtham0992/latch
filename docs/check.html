@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="images/logo-180.png">
+<meta property="og:image" content="https://gowtham0992.github.io/latch/images/social.png">
+<meta property="og:image:alt" content="Mum at her table with her phone. A stranger stands behind the front door; a brass bolt is across it.">
+<meta name="twitter:card" content="summary_large_image">
+<title>What could a stranger's text do in your sandbox? Latch policy check</title>
+<meta name="description" content="Paste an OpenShell policy and see what text from people you don't trust could make your agent do. Runs in your browser; nothing is sent.">
+<style>
+/* Set in Atkinson Hyperlegible Next, which the Braille Institute made for people with poor eyesight. */
+@font-face{font-family:"Atkinson";src:url(fonts/atkinson-hyperlegible-next.woff2) format("woff2"),url(../docs/fonts/atkinson-hyperlegible-next.woff2) format("woff2");font-weight:200 800;font-display:swap}
+:root{
+  --paper:#d3e4e1; --sheet:#f8fbfa; --ink:#0f2f2d; --soft:#41605d; --faint:#4a6a66; --rule:#b3cbc7;
+  --green:#14644a; --green-wash:#dcefe5; --brick:#a62b22; --brick-wash:#f9e4e1;
+  --serif:"Atkinson",-apple-system,"Segoe UI",Verdana,sans-serif; --sans:"Atkinson",-apple-system,"Segoe UI",Verdana,sans-serif; --mono:ui-monospace,"SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{background:var(--paper);color:var(--ink);font:17px/1.55 var(--sans)}
+a{color:inherit}
+header{background:var(--ink);color:var(--sheet);padding:14px 0}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+header .wrap{display:flex;justify-content:space-between;align-items:center;gap:16px}
+header b{font:600 22px var(--serif)} header b a{text-decoration:none}
+header .src{font:15px var(--mono);color:#b8d2ce;text-decoration:none}
+header a:hover,header a:focus-visible{color:var(--sheet);text-decoration:underline}
+.hero{padding:52px 0 34px}
+h1{font:600 clamp(32px,4.6vw,50px)/1.1 var(--serif);letter-spacing:-1px;max-width:820px}
+.hero p{font-size:19px;color:var(--soft);max-width:720px;margin-top:16px}
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px;align-items:start;padding-bottom:80px}
+.left{position:sticky;top:20px}
+h2{font:600 23px/1.25 var(--serif);letter-spacing:-.2px;margin-bottom:6px}
+.hint{color:var(--soft);font-size:16px;margin-bottom:12px}
+section+section{margin-top:38px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.chip,.file,.act{background:var(--sheet);border:1px solid #8fb0ab;border-radius:8px;padding:7px 12px;font-size:15px}
+.chip:hover,.file:hover,.act:hover{border-color:var(--ink)}
+textarea{width:100%;height:min(62vh,560px);resize:vertical;background:var(--sheet);border:1px solid #8fb0ab;border-radius:10px;padding:16px;font:14px/1.5 var(--mono);color:var(--ink);white-space:pre;overflow:auto;tab-size:2}
+.error{color:var(--brick);font-weight:600;margin-top:10px;min-height:1.5em}
+#rules{list-style:none;padding:0;border-top:1px solid var(--rule)}
+#rules li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:9px 0;border-bottom:1px solid var(--rule)}
+#rules label{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;flex:1 1 calc(100% - 44px);min-width:0}
+#rules .can label{cursor:pointer}
+input[type=checkbox]{width:19px;height:19px;accent-color:var(--ink);flex:none}
+.nobox{width:19px;flex:none}
+code{font:14.5px/1.45 var(--mono);overflow-wrap:anywhere}
+.cannot code{color:var(--soft)}
+.tag{font-size:13.5px;color:var(--faint)} .tag.change{color:var(--brick)}
+.part{flex:0 1 340px;margin-left:31px;min-width:0;background:var(--sheet);border:1px solid #8fb0ab;border-radius:8px;padding:6px 10px;font:14px var(--mono)}
+.part:disabled{opacity:.45}
+.verdict{border-radius:12px;padding:20px 22px;background:var(--sheet);border:1px solid var(--rule)}
+.verdict.bad{background:var(--brick-wash);border-color:#ecc0ba} .verdict.good{background:var(--green-wash);border-color:#b4d6c6}
+.verdict h3{font:600 25px/1.2 var(--serif);letter-spacing:-.3px;margin-bottom:8px} .verdict.bad h3{color:var(--brick)} .verdict.good h3{color:var(--green)}
+.verdict ul{list-style:none;padding:0;margin:10px 0 0} .verdict li{padding:3px 0 3px 22px;position:relative} .verdict li::before{content:"→";position:absolute;left:0;color:var(--brick)}
+.quiet{color:var(--soft);font-size:15.5px} .verdict .quiet{margin-top:10px}
+#other{padding-left:20px} #other li{margin-bottom:8px}
+.kinds{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.kinds button{flex:1 1 220px;text-align:left;background:transparent;border:1px solid #8fb0ab;border-radius:10px;padding:10px 14px} .kinds button b{display:block;font-weight:600} .kinds button span{color:var(--soft);font-size:15px}
+[aria-pressed=true]{background:var(--ink)!important;color:var(--sheet)!important;border-color:var(--ink)!important} .kinds [aria-pressed=true] span{color:#b8d2ce}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px} .bar .grow{flex:1}
+pre{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:16px;font:14px/1.5 var(--mono);overflow:auto;max-height:440px}
+#fixerror:empty{display:none}
+.model{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:16px;margin-top:6px} select{font:15px var(--sans);color:var(--ink);background:var(--sheet);border:1px solid #8fb0ab;border-radius:8px;padding:7px 10px;max-width:100%} select:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+pre.cmd{background:var(--ink);color:var(--sheet);border:0;max-height:none}
+#notes{padding-left:20px;margin:10px 0 0;color:var(--soft);font-size:15.5px}
+#made h3{font:600 17px var(--sans);margin:22px 0 8px}
+footer{border-top:1px solid var(--rule);padding:26px 0 46px;color:var(--faint);font-size:15px}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr);gap:34px}.left{position:static}textarea{height:300px}.wrap{padding:0 18px}.hero{padding:36px 0 26px}}
+header b a{display:flex;align-items:center;gap:11px;font-size:24px;letter-spacing:-.03em}.mark{width:36px;height:36px}
+</style>
+
+<header><div class="wrap"><b><a href="./"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#17413e"/><path d="M15 14a3 3 0 0 1 3-3h7a3 3 0 0 1 3 3v24H15z" fill="#f8fbfa"/><rect x="15" y="41" width="37" height="12" rx="3" fill="#e5b552"/><rect x="39.500" y="33" width="5" height="10" fill="#e5b552"/><circle cx="42" cy="33" r="6.500" fill="#e5b552"/></svg>Latch</a></b><a class="src" href="https://github.com/gowtham0992/latch">Source on GitHub →</a></div></header>
+
+<main class="wrap">
+  <div class="hero">
+    <h1>What could a stranger's text do in your sandbox?</h1>
+    <p>Paste an NVIDIA OpenShell policy. This page shows what text from people you don't trust could make your agent do, and writes a policy that stops it. It runs in your browser: the page is blocked from sending anything anywhere.</p>
+  </div>
+  <div class="grid">
+    <div class="left">
+      <h2><label for="policy">Your policy</label></h2>
+      <p class="hint">From <code>openshell policy get &lt;sandbox&gt; --full</code>, a policy file, or a NemoClaw preset. Or start with one of these:</p>
+      <div class="chips" id="examples"></div>
+      <textarea id="policy" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+      <p class="error" id="error" role="alert"></p>
+    </div>
+    <div id="steps" hidden>
+      <section>
+        <h2>Which of these carry text from people you don't trust?</h2>
+        <ul id="rules"></ul>
+      </section>
+      <section><div class="verdict idle" id="verdict" aria-live="polite"></div></section>
+      <section id="otherbox"><h2>Also worth fixing</h2><ul id="other"></ul></section>
+      <section id="fix">
+        <h2>A policy that stops it</h2>
+        <div class="kinds">
+          <button type="button" data-kind="guard"><b>The guard</b><span>One policy, any agent</span></button>
+          <button type="button" data-kind="three"><b>Three policies</b><span>OpenClaw, with a second person's yes</span></button>
+        </div>
+        <p class="hint" id="about"></p>
+        <p class="error" id="fixerror" role="alert"></p>
+        <p class="model" id="modelrow"><label for="model">Does the agent call its own model from inside the sandbox?</label> <select id="model"></select></p>
+        <div id="made">
+          <div class="bar"><span id="files" style="display:contents"></span><span class="grow"></span><button type="button" class="act" id="copy">Copy</button><button type="button" class="act" id="save">Download</button></div>
+          <pre id="yaml" tabindex="0"></pre>
+          <ul id="notes"></ul>
+          <h3>To use it</h3>
+          <p class="hint" id="first">OpenShell asks Latch's middleware about each request, so that runs first. <a href="https://github.com/gowtham0992/latch/blob/main/SETUP.md#the-guard-for-any-agent">More in SETUP.md</a>.</p>
+          <pre class="cmd" id="commands" tabindex="0"></pre>
+          <p class="hint" style="margin-top:12px">This page doesn't have OpenShell's linter or prover. <code>latch init</code> writes the same files and runs them.</p>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer><div class="wrap">The same code as <code>latch check</code> and <code>latch init</code>. MIT licensed. <a href="https://github.com/gowtham0992/latch">github.com/gowtham0992/latch</a></div></footer>
+<script src="check.js"></script>
+</html>
