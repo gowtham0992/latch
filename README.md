@@ -213,7 +213,7 @@ The latest round runs on a real Gmail inbox and a real Google Calendar, with rea
 ## Limits
 
 - **Test accounts, not anyone's personal mail.** Gmail, Google Calendar and GitHub are the real services, on accounts set up for this test, and the emails are ones we sent. Her texts, contacts, tablets, bills and front door, and the earlier email rounds, use a stand-in service. NVIDIA's hosted model terms don't allow personal data.
-- **One family, one model family, small samples.** The counts describe what we saw, not rates to expect.
+- **One family, small samples.** The counts describe what we saw, not rates to expect. NVIDIA's Nemotron models ran everything in the table. [A second model](docs/evidence.md#a-second-model), Qwen4 35B, did what the same texts asked in 2 of 40 runs, not 19 of 20. With the guard it tried in 6 of 40, and OpenShell refused all 6.
 - **Sam's yes checks who says yes, not whether the email is true.** He should check with the sender first, for example by ringing the dentist. Latch tells him so.
 - **"Family" is whatever lands in the family inbox.** A spoofed sender that gets in there gets a normal task's powers.
 - **The model can still be wrong.** The receipt covers what OpenShell saw, not what the model meant.

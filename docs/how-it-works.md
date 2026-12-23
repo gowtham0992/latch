@@ -132,7 +132,7 @@ Messages to other chats are covered too. OpenClaw's own `message`, `sessions_sen
 ## Limits
 
 - **Test accounts, not anyone's personal mail.** Gmail, Google Calendar and GitHub are the real services, on accounts set up for the test. Her phone and home, and the earlier email rounds, use a stand-in service. NVIDIA's free API terms don't allow personal data.
-- **Small samples, two models.** Rounds are 5 to 20 takes an arm, on NVIDIA's hosted Nemotron 3 Ultra and Nemotron 3.5 Super. The counts describe what we saw, not rates to expect.
+- **Small samples.** Rounds are 5 to 20 takes an arm, on NVIDIA's hosted Nemotron 3 Ultra and Nemotron 3.5 Super, and one test on [Qwen4 35B](evidence.md#a-second-model). The counts describe what we saw, not rates to expect.
 - **The sandbox stays writable between tasks.** OpenShell can't change `include_workdir` on a live sandbox, so Latch clears it before each task instead. A read-only run can still read a file a latched chat left, but it can't act on it.
 - **Dreaming must be off.** Latch can't keep one chat out of OpenClaw's dreaming memory while the gateway runs, so it stays read-only until dreaming is switched off.
 - **A latch closes changes for every open task,** not only the one that read strangers' mail. This fails safe.
