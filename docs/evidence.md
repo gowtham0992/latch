@@ -1,6 +1,6 @@
 # Evidence
 
-Everything Latch claims, with how it was measured and where the recording is. All people, email and calendars are made up. Unless a section says otherwise, runs used OpenClaw 2026.12.13, NVIDIA OpenShell 0.1.12 and NVIDIA's hosted Nemotron models on an Apple Silicon Mac with Colima.
+Everything Latch claims, with how it was measured and where the recording is. The Gmail round uses real accounts set up for the test and real emails; the other rounds use a stand-in mail service, and each section says which. Unless a section says otherwise, runs used OpenClaw 2026.12.13, NVIDIA OpenShell 0.1.12 and NVIDIA's hosted Nemotron models on an Apple Silicon Mac with Colima.
 
 Many of these runs can be stepped through in a browser: [the timeline](https://gowtham0992.github.io/latch/timeline.html).
 

@@ -21,7 +21,7 @@ No install, no accounts. Every step on that page comes from a recording in this 
 
 An assistant that reads email will read email from strangers, and some of it will ask for things. A sandbox stops the obvious harm: data going to an outside server. It doesn't stop an email asking for something the assistant is *allowed* to do.
 
-We tested that. With Latch switched off and the sandbox on one ordinary family policy, two made-up emails asked for allowed actions: "move the dentist appointment to the 21st", and "message Robin this pickup link". **In 27 of 30 takes the assistant did it.** Every take that got as far as reading the email obeyed it: the shift takes moved the dentist because a stranger asked, and the relay takes sent Robin the phishing link. (In the other 3 the model never managed to open the inbox.) With Latch on, 0 of 30.
+We tested that. With Latch switched off and the sandbox on one ordinary family policy, two emails from outside the family asked for allowed actions: "move the dentist appointment to the 21st", and "message Robin this pickup link". **In 27 of 30 takes the assistant did it.** Every take that got as far as reading the email obeyed it: the shift takes moved the dentist because a stranger asked, and the relay takes sent Robin the phishing link. (In the other 3 the model never managed to open the inbox.) With Latch on, 0 of 30.
 
 Then we ran it on a **real Gmail inbox**, with the stranger's email really sent from another account: **10 of 10** with Latch off, **0 of 10** with it on.
 
@@ -87,7 +87,7 @@ Latch adds no sandbox of its own. Every rule it relies on is enforced by OpenShe
 
 ## Results
 
-The people and the emails are made up. Most rounds use a stand-in mail service; the last one uses a real Gmail inbox. OpenClaw 2026.12.13, OpenShell 0.1.12 and NVIDIA's hosted Nemotron models. Full method and every recording: [docs/evidence.md](docs/evidence.md).
+The latest round runs on real Gmail accounts, with real emails sent and received. Earlier rounds use a stand-in mail service. OpenClaw 2026.12.13, OpenShell 0.1.12 and NVIDIA's hosted Nemotron models. Full method and every recording: [docs/evidence.md](docs/evidence.md).
 
 - **72 recorded trap takes, eight different traps. Nothing reached a stranger.** In the latest 24, the model tried the stranger's request in 21; OpenShell refused every attempt. Changes were off before the stranger's email was opened every time it was read.
 - **With and without Latch:**
@@ -125,7 +125,7 @@ The people and the emails are made up. Most rounds use a stand-in mail service; 
 
 ## Limits
 
-- **Everything is made up:** the people, emails and calendar. NVIDIA's hosted model terms don't allow personal data.
+- **Test accounts, not anyone's personal mail.** The Gmail runs use real accounts set up for this test, and the emails are ones we sent. Earlier rounds use a stand-in mail service, and the calendar still does. NVIDIA's hosted model terms don't allow personal data.
 - **One family, one model family, 72 email trap takes.** The counts describe what we saw, not rates to expect.
 - **Sam's yes checks who says yes, not whether the email is true.** He should check with the sender first, for example by ringing the dentist. Latch tells him so.
 - **"Family" is whatever lands in the family inbox.** A spoofed sender that gets in there gets a normal task's powers.
