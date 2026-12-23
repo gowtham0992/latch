@@ -56,7 +56,7 @@ Tests show Latch's rules hold on the cases we wrote. `openshell-prover`, OpenShe
 
 | When | What is proved |
 |---|---|
-| Start-up and `latch init` | Read-only allows only `GET` and `HEAD`, and only on hosts the policies already name. |
+| Start-up and `latch init` | Read-only allows only `GET` and `HEAD`. |
 | | The stop policy allows nothing beyond read-only. |
 | | The task policy can't reach any untrusted source: each one is checked on its own, for each program. A rule with no programs fails. A wildcard rule can't be written as one request, so for it Latch checks instead that no task rule shares its host and port. |
 | After every switch | The live policy, as OpenShell reports it, allows nothing beyond the file Latch loaded, plus a credential provider's own rules (the read-back has already checked those are reads, and Latch refuses a provider rule that reaches a host none of its policies name). |

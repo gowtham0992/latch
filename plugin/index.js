@@ -14,6 +14,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir, tmpdir } from 'node:os';
 import { writeFileSync, mkdirSync, readFileSync, mkdtempSync, existsSync } from 'node:fs';
+import { registerCommands, isSetUp, auditCollectors } from './lib/cli.mjs';
 import { parseRules, draftsFrom, parseSettings, advisorProblems, REASON } from './lib/advisor.mjs';
 import { join, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -118,10 +119,16 @@ export function lettersFrom(reads) {
 }
 
 export default {
+  securityAuditCollectors: auditCollectors,
   id: 'latch', name: 'Latch', description: 'Read-only between tasks; receipts from OpenShell.',
   register(api) {
     const cfg = api.pluginConfig ?? {};
     const log = api.logger ?? console;
+    registerCommands(api);
+    // Any load but a normal one (help, discovery, an audit) must not touch the sandbox.
+    if (api.registrationMode && api.registrationMode !== 'full') return;
+    // Installed but not set up: Latch does nothing, and says so, rather than block every chat.
+    if (!isSetUp(cfg) && !cfg.readOnlyPolicy && !cfg.taskPolicy) { log.warn?.('latch: installed but not set up, so it is protecting nothing yet. Run: openclaw latch init --apply'); return; }
     const openshellBin = cfg.openshell ?? 'openshell';
     const policy = { read: cfg.readOnlyPolicy, task: cfg.taskPolicy, stop: cfg.stopPolicy ?? (cfg.readOnlyPolicy ? join(dirname(cfg.readOnlyPolicy), 'stop.yaml') : undefined) };
     const updateAsk = async (rid, patch) => { const q = (await asks.lookup(`req:${rid}`)) ?? {}; const next = { ...q, ...patch }; await asks.register(`req:${rid}`, next); return next; };

@@ -2,9 +2,9 @@
 // latch init: writes Latch's three policies from the policy your OpenShell sandbox already runs.
 //
 //   node plugin/init.mjs                         reads the live policy of your sandbox and asks
-//   node plugin/init.mjs --untrusted 2,3         no question: rules 2 and 3 are untrusted
+//   node plugin/init.mjs --untrusted 2,3         no question: rules 2 and 3 are untrusted (a host works too)
 //   node plugin/init.mjs --from my-policy.yaml   start from a policy file instead of the sandbox
-//   options: --sandbox <name>  --out <folder> (default ./latch-policies)  --openshell <path>  --force
+//   options: --sandbox <name>  --out <folder> (default ./latch-policies)  --openshell <path>  --force  --apply
 //
 // It changes nothing in OpenShell or OpenClaw: it writes three files, checks them with OpenShell's
 // own linter, and prints the settings to give Latch.
@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import YAML from 'yaml';
-import { rulesOf, splitPolicy, yamlOf } from './lib/init-policies.mjs';
+import { pick, rulesOf, splitPolicy, yamlOf } from './lib/init-policies.mjs';
 import { proveSetup } from './lib/prove.mjs';
 
 const args = process.argv.slice(2);
@@ -48,14 +48,11 @@ for (const r of rules) console.log(`  ${String(r.n).padStart(2)}. ${r.text}${r.r
 let picked = opt('untrusted');
 if (picked === undefined) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  picked = await rl.question('\nWhich of these reads come from people or places you don\'t trust (other people\'s email, web pages, shared files)?\nNumbers, separated by commas: ');
+  picked = await rl.question('\nWhich of these reads come from people or places you don\'t trust (other people\'s email, web pages, shared files)?\nNumbers or hosts, separated by commas: ');
   rl.close();
 }
-const untrusted = String(picked).split(/[\s,]+/).filter(Boolean).map(Number);
-if (untrusted.some((n) => !Number.isInteger(n))) fail('give the rules as numbers, for example 2,3');
-
-let split;
-try { split = splitPolicy(doc, untrusted); } catch (err) { fail(err.message); }
+let untrusted, split;
+try { const p = pick(rules, String(picked).split(/[\s,]+/).filter(Boolean)); untrusted = p.untrusted; split = splitPolicy(doc, untrusted, p.drop); } catch (err) { fail(err.message); }
 
 const files = { task: join(out, 'task.yaml'), read: join(out, 'read-only.yaml'), stop: join(out, 'stop.yaml') };
 if (!has('force')) for (const f of Object.values(files)) if (existsSync(f)) fail(`${f} already exists. Use --force to replace it, or --out <folder>.`);
@@ -83,9 +80,13 @@ console.log(`\nWrote ${files.task}, ${files.read} and ${files.stop}${linted ? ',
 console.log(bad.length ? `Untrusted: ${bad.map((r) => r.text).join(', ')}. The task policy can't read ${bad.length === 1 ? 'it' : 'them'}; read-only can, and changes nothing.` : '');
 for (const w of split.warnings) console.log(`Note: ${w}`);
 if (providers.length) console.log(`Note: a credential provider also allows ${providers.join(', ')} under every policy, including read-only and stop. Latch can't switch that off.${providers.some((p) => !/^(GET|HEAD) /.test(p)) ? ' One of these can change something: give that provider read-only rules, or Latch\'s read-back will refuse every switch.' : ''}`);
-console.log(`\nGive them to Latch (this changes OpenClaw's settings, so run it when no task is going):\n
-  openclaw config set plugins.entries.latch.config.taskPolicy "${files.task}"
-  openclaw config set plugins.entries.latch.config.readOnlyPolicy "${files.read}"
-  openclaw config set plugins.entries.latch.config.stopPolicy "${files.stop}"`);
+const settings = [['plugins.entries.latch.config.taskPolicy', files.task], ['plugins.entries.latch.config.readOnlyPolicy', files.read], ['plugins.entries.latch.config.stopPolicy', files.stop], ['plugins.entries.memory-core.config.dreaming.enabled', 'false']];
+if (has('apply') && linted) {
+  // Run by `openclaw latch init --apply`: the same openclaw, so the same profile.
+  const oc = process.env.LATCH_OPENCLAW;
+  if (!oc) fail('--apply works from `openclaw latch init`; here, run the config lines yourself.');
+  for (const [k, v] of settings) execFileSync(process.execPath, [oc, 'config', 'set', k, v], { stdio: ['ignore', 'ignore', 'inherit'] });
+  console.log('\nSaved in OpenClaw\'s settings, and turned off OpenClaw\'s dreaming, which could carry a stranger\'s words into a later task.\nRestart the gateway to start Latch: openclaw gateway restart');
+} else console.log(`\nGive them to Latch (this changes OpenClaw's settings, so run it when no task is going), or run this again with --apply:\n\n${settings.map(([k, v]) => `  openclaw config set ${k} "${v}"`).join('\n')}`);
 if (bad.length) console.log(`\nOptional: names for receipts, for example\n  openclaw config set plugins.entries.latch.config.labels '${JSON.stringify(bad.map((r) => ({ url: `${/:443$/.test(r.where) ? `https://${r.where.replace(/:443$/, '')}` : `http://${r.where.replace(/:80$/, '')}`}${r.path.replace(/\*.*$/, '')}`, label: 'a name for this source' })))}'`);
 if (!linted) process.exit(1);

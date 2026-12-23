@@ -74,12 +74,18 @@ function hostsOf(docs) {
   return [...out.values()];
 }
 
-// The boundary "reads only": GET and HEAD on any path, on the hosts the policies already name,
-// with the read-only policy's filesystem and process settings. Read-only within this means it
-// can change nothing and reach no new host.
-export function readsBoundary(readDoc, ...others) {
+// The boundary "reads only": GET and HEAD on any path, on the hosts the read-only policy names, with
+// its own filesystem and process settings. Read-only within this means it can change nothing. The
+// prover can't take a host and a wildcard that covers it in one boundary, so those become one entry.
+export function readsBoundary(readDoc) {
   const b = clone(readDoc); b.network_policies = {};
-  hostsOf([readDoc, ...others]).forEach((h, i) => {
+  const hosts = hostsOf([readDoc]), wide = hosts.filter((h) => h.host.includes('*'));
+  const merged = [];
+  for (const h of [...wide, ...hosts.filter((x) => !x.host.includes('*'))]) {
+    const over = merged.find((m) => m.port === h.port && m.host.includes('*') && hostsMeet(m.host, h.host) && !h.host.includes('*'));
+    if (over) h.bins.forEach((x) => over.bins.add(x)); else merged.push(h);
+  }
+  merged.forEach((h, i) => {
     b.network_policies[`reads_${i}`] = { endpoints: [{ host: h.host, port: h.port, protocol: 'rest', enforcement: 'enforce', rules: [{ allow: { method: 'GET', path: '/**' } }, { allow: { method: 'HEAD', path: '/**' } }] }], binaries: [...h.bins].map((path) => ({ path })) };
   });
   return b;
@@ -101,7 +107,7 @@ export function plus(doc, extra) {
 export function untrustedRules(taskDoc, readDoc) {
   const key = (e, r) => `${String(e.host).toLowerCase()}:${e.port} ${String(r?.allow?.method).toUpperCase()} ${r?.allow?.path}`;
   const inTask = new Set();
-  for (const p of Object.values(taskDoc?.network_policies ?? {})) for (const e of p?.endpoints ?? []) for (const r of e.rules ?? []) inTask.add(key(e, r));
+  for (const p of Object.values(taskDoc?.network_policies ?? {})) for (const e of p?.endpoints ?? []) for (const r of e.rules ?? []) for (const m of String(r?.allow?.method ?? '*') === '*' ? ['GET', 'HEAD'] : [r.allow.method]) inTask.add(key(e, { allow: { method: m, path: r?.allow?.path ?? '/**' } }));
   const out = [];
   for (const [name, p] of Object.entries(readDoc?.network_policies ?? {})) {
     if (PROVIDER.test(name)) continue;
@@ -116,14 +122,14 @@ export function untrustedRules(taskDoc, readDoc) {
 // The set-up proofs, on the three policy texts. Returns [{ name, ok, result, detail }].
 export async function proveSetup(prover, { task, read, stop }) {
   const T = YAML.parse(task) ?? {}, R = YAML.parse(read) ?? {}, S = stop ? (YAML.parse(stop) ?? {}) : null;
-  const files = writeAll({ task: T, read: R, ...(S ? { stop: S } : {}), reads: readsBoundary(R, T) });
+  const files = writeAll({ task: T, read: R, ...(S ? { stop: S } : {}), reads: readsBoundary(R) });
   const out = [];
   const add = async (name, boundary, candidate, wantWithin = true) => {
     const p = await prove(prover, boundary, candidate);
     const ok = wantWithin ? p.ok : p.result === 'exceeds_boundary';
     out.push({ name, ok, result: p.result, detail: p.ok || wantWithin ? describeCounterexample(p.counterexample) || p.reason || '' : p.reason || '' });
   };
-  await add('read-only allows only reads, on hosts the policies already name', files.reads, files.read);
+  await add('read-only allows only reads', files.reads, files.read);
   if (S) await add('the stop policy allows nothing beyond read-only', files.read, files.stop);
   const bad = untrustedRules(T, R);
   if (!bad.length) out.push({ name: 'there is an untrusted source to keep from the task policy', ok: false, result: 'none', detail: 'read-only allows nothing the task policy does not' });

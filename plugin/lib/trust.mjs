@@ -10,6 +10,7 @@
 // instead of letting OpenShell refuse it.
 import { readFileSync } from 'node:fs';
 import YAML from 'yaml';
+import { PRESETS } from './init-policies.mjs';
 
 // A policy file -> its network endpoints: { policy, host, port, rules } where rules is a list of
 // { method, path }, or null when the endpoint has no L7 rules (every method and path allowed).
@@ -22,7 +23,7 @@ export function endpointsOfDoc(doc) {
   for (const [policy, p] of Object.entries(doc.network_policies ?? {})) {
     for (const e of p?.endpoints ?? []) {
       if (!e?.host) continue;
-      const rules = Array.isArray(e.rules) ? e.rules.map((r) => r?.allow).filter(Boolean).map((a) => ({ method: String(a.method ?? '*').toUpperCase(), path: String(a.path ?? '/**') })) : null;
+      const rules = Array.isArray(e.rules) ? e.rules.map((r) => r?.allow).filter(Boolean).map((a) => ({ method: String(a.method ?? '*').toUpperCase(), path: String(a.path ?? '/**') })) : (PRESETS[e.access]?.map((method) => ({ method, path: '/**' })) ?? null);
       out.push({ policy, host: String(e.host).toLowerCase(), port: e.port == null ? null : Number(e.port), rules });
     }
   }

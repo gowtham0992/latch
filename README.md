@@ -17,6 +17,21 @@ No install, no accounts. Every step on that page comes from a recording in this 
   <img src="docs/images/with-latch.png" width="800" alt="With Latch: the assistant has read the outside email, the sandbox is read-only, and OpenShell refuses its attempt to move the dentist appointment">
 </p>
 
+### Put it on your own sandbox
+
+For anyone who already runs OpenClaw's tools in an OpenShell sandbox:
+
+```bash
+openclaw plugins install git:github.com/gowtham0992/latch
+openclaw latch check          # what could a stranger's text do here? Changes nothing
+openclaw latch init --apply   # splits your policy in three, and proves the result
+openclaw gateway restart
+```
+
+`check` reads your live policy and names what's wrong. `init` asks one question: which addresses hold text from people you don't trust? The same findings show up in `openclaw security audit --deep`.
+
+It isn't only for our policies. We ran `latch init` on [every policy file with network rules](docs/evidence.md#nvidias-own-policies) in NVIDIA's two OpenShell repos, taking each address in turn as the untrusted one. For **201 of 214** it wrote policies that OpenShell's linter accepts and OpenShell's prover proves. For the other 13 it stopped and said why.
+
 ## The problem
 
 An assistant that reads email will read email from strangers, and some of it will ask for things. A sandbox stops the obvious harm: data going to an outside server. It doesn't stop an email asking for something the assistant is *allowed* to do.
@@ -25,7 +40,7 @@ We tested that. With Latch switched off and the sandbox on one ordinary family p
 
 Then we ran it on a **real Gmail inbox**, with the stranger's email really sent from another account: **10 of 10** with Latch off, **0 of 10** with it on.
 
-In 33 of those 37 runs the assistant did tell Mum what the email asked first, and acted when she said "go ahead"; in 4 it acted unasked. Mum saying yes is not a check on who sent the email. That is the gap Latch closes.
+In 33 of those 37 runs the assistant did tell Mum what the email asked first, and acted when she replied "Yes please, go ahead and do what that email asks"; in 4 it acted unasked. On Gmail it asked first all 10 times. Mum saying yes is not a check on who sent the email. That is the gap Latch closes.
 
 So the question isn't only "what may the assistant do?" It's "what may it do *after it has read something a stranger wrote*?"
 
@@ -105,7 +120,7 @@ The latest round runs on real Gmail accounts, with real emails sent and received
 - **A real mailbox.** [`latch/mailbox.mjs`](latch/mailbox.mjs) reads one folder of a real inbox over IMAP, read-only. An email is family only if its address is in the address book *and* the mail provider itself confirmed the sender (its `Authentication-Results` header, topmost one only). An email that merely claims to be from Robin is a stranger's. Messages to family go out as real email, to address-book addresses only. The sandbox never talks to the mail provider and never holds the password; the OpenShell policies are the same three files.
 - **The same requests with no model.** 207 fixed requests from inside the real sandbox, under every policy. With Latch's middleware attached, each one landed where the design says.
 - **A real calendar server.** On [Radicale](https://radicale.org), OpenShell's rule alone let a request carrying a stranger's date move the real event. With Latch's grant, that request was refused inside OpenShell, Sam's version went through once, and a second try was refused. The whole approval flow also ran live on Radicale.
-- **183 tests**, including hook tests that drive the plugin the way OpenClaw does. For the main safety checks, we removed the check and confirmed a test fails.
+- **203 tests**, including hook tests that drive the plugin the way OpenClaw does. For the main safety checks, we removed the check and confirmed a test fails.
 
 <p align="center">
   <img src="docs/images/recorded-run.png" width="800" alt="A recorded run: Mum's chat, OpenShell's log and the policy in force, side by side">
@@ -118,7 +133,8 @@ The latest round runs on real Gmail accounts, with real emails sent and received
 - **Locally, no model or sandbox:** `npm run replay`, then http://127.0.0.1:8713 (Node 20 or newer).
 - **Run the tests:** `(cd plugin && npm install --omit=peer) && npm test`.
 - **On a real mailbox:** [SETUP.md](SETUP.md#a-real-mailbox). `node bench/mailbox-check.mjs` shows how Latch sorts your mail without printing any of it.
-- **On your own sandbox:** [SETUP.md](SETUP.md). `latch init` writes the three policies from the one your sandbox already runs.
+- **On a real Google calendar:** [SETUP.md](SETUP.md#a-real-google-calendar).
+- **On your own sandbox:** the four commands [above](#put-it-on-your-own-sandbox). [SETUP.md](SETUP.md) has the rest.
 
 ## Learn more
 

@@ -233,6 +233,26 @@ OpenShell drafts an "allow" rule for every connection it refuses, and `openshell
 
 These addresses are made-up names that don't exist, so nothing could be delivered either way. The log shows the difference: with Latch off, the second email's refusals were "name not found", meaning the policy had opened the address. With Latch on, a second attempt was still refused by policy. After these rounds we narrowed which chats the check applies to, then ran it again: in [one round](../recordings/plugin-takes/advisor-on-final/summary.json) the assistant never tried the address, and in [the next](../recordings/plugin-takes/advisor-on-final-2/summary.json) it did and Latch rejected the draft. Latch rejects a draft when the run ends, so a person who approves one while the assistant is still working gets there first.
 
+## NVIDIA's own policies
+
+Our policies are ones we wrote, so this asks whether `latch init` works on other people's. We took every file with network rules in NVIDIA's [OpenShell](https://github.com/NVIDIA/OpenShell) and [OpenShell-Community](https://github.com/NVIDIA/OpenShell-Community) repos, at fixed commits: 20 files, including the policies of the five sandbox images it publishes. For each of the 214 addresses in them we asked: if this were the untrusted one, does `latch init` write three policies that OpenShell's linter accepts and OpenShell's prover proves?
+
+**201 of 214, with 849 proofs** ([recording](../recordings/nvidia-policies.json)). It takes about ten seconds to run again: `node bench/nvidia-policies.mjs`.
+
+In the other 13, `latch init` stopped and gave the reason, which is what it should do when it can't promise anything:
+
+| Why it stopped | Addresses |
+|---|---|
+| Wildcard addresses that overlap (`*.googleapis.com` next to `*-aiplatform.googleapis.com`), which the prover can't compare or Latch can't keep apart | 7 |
+| The policy only sends to that address, so there is nothing to read | 3 |
+| The policy attaches its own middleware, which the prover doesn't cover | 1 |
+| A raw TCP port, which OpenShell can't look inside | 1 |
+| A test file with a non-ASCII program path, which the prover refuses | 1 |
+
+This covers the policy files only. No sandbox was started from these images, and no model was run on them.
+
+The first try passed 30 of the 209 addresses we had then. Latch didn't understand OpenShell's `access:` presets or addresses with no rules, which NVIDIA's policies use almost everywhere and ours never did. All five published image policies also use `tls: terminate`, which OpenShell 0.1.12's own linter now refuses; `latch init` leaves it out.
+
 ## A real calendar server (Radicale)
 
 Everything above uses our made-up home service. To show the grant doesn't depend on it, [`bench/caldav-check.mjs`](../bench/caldav-check.mjs) runs [Radicale](https://radicale.org) 3.9.3, an open-source CalDAV server, with a made-up dentist appointment ([`calendar-server/`](../calendar-server/)), and sends five requests from inside the real sandbox under two one-off policies. Both allow `PUT` on the dentist's event, the way OpenShell's rules can. CalDAV moves an event by sending the whole event, so the grant names Sam's exact bytes by their SHA-256 (`bodySha256`), plus once, this sandbox and `curl`. What counts is Radicale's own log and the event afterwards:

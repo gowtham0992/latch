@@ -22,7 +22,8 @@ export function allowLines(doc, { skipProviders = false } = {}) {
     const bins = (p?.binaries ?? []).map((b) => b?.path ?? b).sort().join(',') || 'any program';
     for (const e of p?.endpoints ?? []) {
       const where = `${name} ${String(e?.host).toLowerCase()}:${e?.port ?? '*'} ${e?.protocol ?? 'tcp'}/${e?.enforcement ?? 'unset'} [${bins}]`;
-      if (!Array.isArray(e?.rules)) out.add(`${where} ANY /**`);
+      for (const d of e?.deny_rules ?? []) out.add(`${where} DENY ${JSON.stringify(sorted(d))}`);
+      if (!Array.isArray(e?.rules)) out.add(`${where} ${e?.access && e.access !== 'full' ? `${e.access} preset` : 'ANY /**'}`);
       else for (const r of e.rules) {
         const a = r?.allow ?? {};
         const extra = Object.keys(a).filter((k) => k !== 'method' && k !== 'path').sort().map((k) => `${k}=${JSON.stringify(a[k])}`).join(' ');

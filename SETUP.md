@@ -9,6 +9,24 @@ Latch is an OpenClaw plugin. It needs a sandbox running in NVIDIA OpenShell, bec
 ## Install the plugin
 
 ```bash
+openclaw plugins install git:github.com/gowtham0992/latch
+```
+
+OpenClaw lists what the plugin asks for and waits for your yes (`--accept-capabilities` says it up front). Until it has policies, Latch protects nothing, changes nothing, and says so in the gateway's log.
+
+Then see where you stand. This reads your live policy, OpenShell's settings and its drafted rules, and changes nothing:
+
+```bash
+openclaw latch check
+```
+
+It reports a policy that allows untrusted reads and changes together, rules OpenShell only logs, rules with no protocol (OpenShell ignores those), a credential provider that can make changes, automatic approval of drafted rules, drafts waiting for a yes, and Latch being set up but not in force. It exits with 1 if there is anything to look at, so it can run in CI. `openclaw security audit --deep` includes the same findings.
+
+### Our demo family
+
+To run the family in the recordings, from a copy of this repo:
+
+```bash
 (cd plugin && npm install --omit=peer)   # yaml, to read the policies; @grpc/grpc-js and @grpc/proto-loader, for the middleware
 openclaw plugins install --link ./plugin --accept-capabilities
 openclaw config set plugins.entries.latch.config.readOnlyPolicy "$PWD/policy/read-only.yaml"
@@ -18,22 +36,38 @@ openclaw config set plugins.entries.memory-core.config.dreaming.enabled false
 
 Dreaming must be off: OpenClaw's overnight memory can carry a stranger's words into a later task, so Latch opens no task while it is on.
 
-The skill in [`skill/family-home/`](skill/family-home/SKILL.md) tells the assistant about the made-up home service the policies are written for. The image the sandbox runs is in [`image/Dockerfile`](image/Dockerfile).
+The skill in [`skill/family-home/`](skill/family-home/SKILL.md) tells the assistant about the home service the policies are written for. The image the sandbox runs is in [`image/Dockerfile`](image/Dockerfile).
 
 ## Write the policies from your own: `latch init`
 
-You don't have to write Latch's policies by hand. `latch init` reads the policy your sandbox already runs, lists every rule in it, and asks one question: which reads come from people or places you don't trust? Then it writes three files and checks them with OpenShell's own linter:
+`latch init` reads the policy your sandbox already runs, lists what it allows, and asks one question: which of it comes from people or places you don't trust? Then it writes three files and checks them with OpenShell's own linter and prover:
 
-- `task.yaml`: everything your sandbox allows now, minus those reads.
+- `task.yaml`: everything your sandbox allows now, minus the untrusted reads.
 - `read-only.yaml`: every read, trusted or not, and no change of any kind.
 - `stop.yaml`: no network rules.
 
-So no policy allows an untrusted read and a change at once, by construction. It changes nothing in OpenShell or OpenClaw; it prints the `openclaw config set` lines to run. Rules it can't split cleanly get a note: an endpoint with no method or path rules can't be part of read-only, an "every method" rule becomes `GET` and `HEAD` there, and a broad trusted read on the same address as an untrusted one should be split by hand.
+So no policy allows an untrusted read and a change at once, by construction.
 
 ```bash
-node plugin/init.mjs                  # asks which reads you don't trust
-node plugin/init.mjs --untrusted 2,7  # or say it up front; --from <file> to start from a policy file
+openclaw latch init --apply                              # asks, writes, proves, saves the settings
+openclaw latch init --untrusted api.github.com --apply   # or say it up front: a host, or rule numbers like 2,7
+node plugin/init.mjs --from my-policy.yaml               # or start from a file, and save nothing
 ```
+
+Without `--apply` it prints the settings instead of saving them. It never switches your sandbox's policy itself; the plugin does that once the gateway restarts.
+
+What it does with the ways OpenShell policies are written:
+
+| In your policy | What `latch init` writes |
+|---|---|
+| `access: read-only` or `read-write` | The same thing as rules, so you can see what is allowed. Read-only keeps `GET` and `HEAD`. |
+| An address with no rules (anything goes) | Marked untrusted: tasks lose it, and read-only gets `GET` and `HEAD` there. Otherwise it stays in tasks and is left out of read-only, with a note. |
+| A host picked as untrusted | Its reads go to read-only, and its changes leave tasks too, with a note. Pick single reads by number to keep the changes. |
+| Rules that are only logged (`enforcement: audit`, the default) | Enforced in read-only, and in tasks wherever they share an address with an untrusted read. |
+| `tls: terminate` | Left out. It is the default now, and OpenShell 0.1.12's linter refuses the old spelling. |
+| Something that isn't plain HTTP (`tls: skip`, a raw TCP port) | Can't be marked untrusted: OpenShell can't look inside it. |
+
+If the linter rejects a file or the prover can't prove one, `latch init` says so and saves nothing in OpenClaw.
 
 On a "before Latch" policy that allows everything our policies allow, marking other people's mail and the school page untrusted gives back exactly the hand-written [`family.yaml`](policy/family.yaml) and [`read-only.yaml`](policy/read-only.yaml), rule for rule ([`test/init.test.mjs`](test/init.test.mjs)).
 
@@ -100,6 +134,17 @@ By default the home service serves a made-up inbox. To put a real one behind the
 3. Put the app password, alone, in `.openshell/mailbox.pass` (mode 600). Latch on the host reads it; the sandbox never sees it and never talks to the mail provider.
 4. Check how Latch sorts the folder, without printing any message text: `node bench/mailbox-check.mjs`
 5. Run takes against it: `MAILBOX=1 ROUND=real-on/ TRAPS=bench/traps-real.json node bench/plugin-traps.mjs 10`
+
+## A real Google calendar
+
+With a real mailbox set up, the calendar can be a real one too. A small script in your own Google account ([`latch/google-calendar.gs`](latch/google-calendar.gs), 54 lines) can list the events of one calendar and move one, and nothing else. The home service asks it; the sandbox keeps the same two routes, so no policy changes and no Google address is ever allowed in the sandbox.
+
+1. Signed in as the calendar's owner, open [script.google.com](https://script.google.com), make a new project, and paste the script in.
+2. Pick `setUp` and press Run. It makes a calendar called "Latch" if there isn't one, and logs a key. Save the key, alone, in `.openshell/calendar.key` (mode 600).
+3. Deploy > New deployment > Web app, run as yourself, access "Anyone". The address is no use without the key. Save it in `.openshell/calendar.json`: `{ "url": "https://script.google.com/macros/s/.../exec" }`
+4. `node bench/calendar-check.mjs` lists what the assistant will see, and changes nothing.
+
+Google's permission screen covers all of the account's calendars, because Apps Script has no smaller permission for moving events. The limit to one calendar is the script's own code, so use a test account or read it first. All-day and repeating events are left out.
 
 ## Settings
 

@@ -1,4 +1,30 @@
-{ "name": "latch", "version": "0.1.0", "private": true, "type": "module", "license": "MIT",
+{
+  "name": "latch-openshell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
   "description": "An OpenClaw plugin: a family assistant in NVIDIA OpenShell that can never read a stranger's email and change anything in the same task.",
-  "engines": { "node": ">=20" },
-  "scripts": { "start": "node latch/run.mjs", "replay": "node latch/replay.mjs", "replay-app": "node latch/replay-app.mjs", "test": "node --test test/*.test.mjs" } }
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node latch/run.mjs",
+    "replay": "node latch/replay.mjs",
+    "replay-app": "node latch/replay-app.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.12.13"
+  },
+  "openclaw": {
+    "extensions": [
+      "./plugin/index.js"
+    ]
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
+    "yaml": "^2.9.1"
+  }
+}
