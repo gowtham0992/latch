@@ -10,6 +10,9 @@
 //       other request to the host is refused, and so is a second.
 //   { mode: 'read', untrusted: [{ port, path }] }   Reads from addresses the task doesn't trust:
 //       no query string and no body, so a read can't carry data out in its address.
+//   { mode: 'guard', untrusted: [{ host, port?, path? }], queries? }   For any agent, no plugin
+//       needed: once a sandbox has read an untrusted address, every change from it is refused until
+//       a person on the host turns changes back on (guard.mjs).
 //
 // It speaks OpenShell 0.1.12's supervisor-middleware protocol 1.0 with the single-request
 // (legacy) HTTP hook. Protos: plugin/proto/, copied from OpenShell (Apache-2.0).
@@ -18,6 +21,7 @@ import { createPublicKey, verify as verifySig, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
+import { checkGuardConfig, decideGuard, guardState } from './guard.mjs';
 
 const PROTO_DIR = fileURLToPath(new URL('../proto/', import.meta.url));
 const CONTRACT = 'openshell.supervisor-middleware.contract';
@@ -62,7 +66,8 @@ export function checkConfig(c) {
     for (const u of c.untrusted) if (!u || (u.port != null && !Number.isInteger(Number(u.port))) || (u.path != null && typeof u.path !== 'string')) return 'read untrusted entry';
     return null;
   }
-  return 'mode must be grant or read';
+  if (c.mode === 'guard') return checkGuardConfig(c);
+  return 'mode must be grant, read or guard';
 }
 
 // Same JSON value, key order aside.
@@ -89,6 +94,7 @@ export function decide(config, target, body, used, now = Date.now(), context = {
     if (body?.length) return { allow: false, code: 'latch_body_to_untrusted', reason: 'a body to an address the task does not trust' };
     return { allow: true, code: 'latch_read_plain' };
   }
+  if (config.mode === 'guard') return decideGuard(config, target, body, context.off);
   // grant
   if (used.has(config.id)) return { allow: false, code: 'latch_grant_used', reason: 'Sam\'s change was already made' };
   if (now > Number(config.expiresAt)) return { allow: false, code: 'latch_grant_expired', reason: 'Sam\'s yes has expired' };
@@ -137,7 +143,7 @@ export function checkToken(header, { publicKey, issuer, audience, now = Date.now
 // Describe and ValidateConfig from the gateway or a supervisor, each request check from the supervisor of the
 // very sandbox the request came from. With `tls` ({ cert, key }), it serves TLS; OpenShell sends
 // tokens only over TLS.
-export function createMiddleware({ usedFile = null, log = () => {}, clock = () => Date.now(), version = '0.1.0', auth = null, tls = null } = {}) {
+export function createMiddleware({ usedFile = null, guardFile = undefined, log = () => {}, clock = () => Date.now(), version = '0.1.0', auth = null, tls = null } = {}) {
   const authOf = auth && { ...auth, publicKey: createPublicKey(auth.publicKey) };
   // Throws if the call isn't from OpenShell; logs the refusal (never the token).
   const caller = (call, want, what) => {
@@ -150,6 +156,19 @@ export function createMiddleware({ usedFile = null, log = () => {}, clock = () =
   const used = new Set(usedFile && existsSync(usedFile) ? JSON.parse(readFileSync(usedFile, 'utf8')) : []);
   const save = () => { if (!usedFile) return; writeFileSync(`${usedFile}.tmp`, JSON.stringify([...used].slice(-500))); renameSync(`${usedFile}.tmp`, usedFile); };
   const meta = { protocolVersion: { major: 1, minor: 0 }, implementationName: 'latch', implementationVersion: version, supportedCapabilities: [CONTRACT], requiredCapabilities: [CONTRACT] };
+  const guard = guardState(guardFile);
+  // The guard's answer depends on what this sandbox has read before. The mark is saved before the
+  // read is let through; if the state can't be read or saved, or the sandbox is unknown, the
+  // answer is no.
+  const guarded = (config, t, body, id) => {
+    if (!id) return { allow: false, code: 'latch_unknown_sandbox', reason: 'OpenShell named no sandbox' };
+    try {
+      const d = decide(config, t, body, used, clock(), { off: guard.get(id) });
+      if (d.mark) guard.mark(id, t, clock());
+      if (!d.allow) guard.refuse(id, t);
+      return d;
+    } catch (err) { log({ at: clock(), guard: 'state', why: err.message }); return { allow: false, code: 'latch_state_unreadable', reason: 'Latch could not read or save what this sandbox has read' }; }
+  };
   const server = new grpc.Server({ 'grpc.max_receive_message_length': 4.5 * 1024 * 1024, 'grpc.max_send_message_length': 4.5 * 1024 * 1024 });
   const decisions = [];
   server.addService(pkg.SupervisorMiddleware.service, {
@@ -168,7 +187,8 @@ export function createMiddleware({ usedFile = null, log = () => {}, clock = () =
       const r = call.request, t = r.target ?? {};
       // The token must be the supervisor's own, for the sandbox this request came from.
       try { caller(call, { kind: 'supervisor', sandboxId: r.context?.sandboxId }, 'EvaluateHttpRequest'); } catch (err) { return cb(err); }
-      const d = decide(fromStruct(r.config), t, r.body, used, clock(), r.context ?? {});
+      const config = fromStruct(r.config);
+      const d = config?.mode === 'guard' ? guarded(config, t, r.body, r.context?.sandboxId) : decide(config, t, r.body, used, clock(), r.context ?? {});
       if (d.spend) save();
       const line = { at: clock(), mode: fromStruct(r.config)?.mode ?? null, method: t.method, host: t.host, port: t.port, path: t.path, query: Boolean(t.query), allow: d.allow, code: d.code, binary: r.context?.originatingProcess?.binary ?? null };
       decisions.push(line); log(line);
@@ -177,7 +197,7 @@ export function createMiddleware({ usedFile = null, log = () => {}, clock = () =
     EvaluateWebSocketSession(call) { call.end(); },
   });
   return {
-    server, used, decisions,
+    server, used, decisions, guard,
     listen: (address) => new Promise((resolve, reject) => server.bindAsync(address, tls ? grpc.ServerCredentials.createSsl(null, [{ cert_chain: Buffer.from(tls.cert), private_key: Buffer.from(tls.key) }], false) : grpc.ServerCredentials.createInsecure(), (err, port) => (err ? reject(err) : resolve(port)))),
     close: () => new Promise((resolve) => server.tryShutdown(() => resolve())),
   };

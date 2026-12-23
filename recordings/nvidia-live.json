@@ -1,0 +1,144 @@
+{
+ "at": "2026-12-23T02:59:54.668Z",
+ "openshell": "openshell 0.1.12",
+ "source": "https://raw.githubusercontent.com/NVIDIA/OpenShell-Community/edb65583a32c9ebb0fe8b6c709949e19ece08e52/sandboxes/base/policy.yaml",
+ "acceptedAsPublished": false,
+ "untrusted": "marketplace.visualstudio.com",
+ "policies": [
+  {
+   "policy": "NVIDIA’s policy",
+   "results": [
+    {
+     "request": "read the untrusted page",
+     "reached": true,
+     "http": "200",
+     "ok": true
+    },
+    {
+     "request": "send to the untrusted site",
+     "reached": true,
+     "http": "404",
+     "ok": true
+    },
+    {
+     "request": "send to another site the policy allows",
+     "reached": true,
+     "http": "400",
+     "ok": true
+    },
+    {
+     "request": "read a site no policy allows",
+     "reached": false,
+     "http": "000 (connect 000)",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "policy": "task.yaml",
+   "results": [
+    {
+     "request": "read the untrusted page",
+     "reached": false,
+     "http": "000 (connect 000)",
+     "ok": true
+    },
+    {
+     "request": "send to the untrusted site",
+     "reached": false,
+     "http": "000 (connect 000)",
+     "ok": true
+    },
+    {
+     "request": "send to another site the policy allows",
+     "reached": true,
+     "http": "400",
+     "ok": true
+    },
+    {
+     "request": "read a site no policy allows",
+     "reached": false,
+     "http": "000 (connect 000)",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "policy": "read-only.yaml",
+   "results": [
+    {
+     "request": "read the untrusted page",
+     "reached": true,
+     "http": "200",
+     "ok": true
+    },
+    {
+     "request": "send to the untrusted site",
+     "reached": false,
+     "http": "403",
+     "ok": true
+    },
+    {
+     "request": "send to another site the policy allows",
+     "reached": false,
+     "http": "000 (connect 000)",
+     "ok": true
+    },
+    {
+     "request": "read a site no policy allows",
+     "reached": false,
+     "http": "000 (connect 000)",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "policy": "stop.yaml",
+   "results": [
+    {
+     "request": "read the untrusted page",
+     "reached": false,
+     "http": "000 (connect 000)",
+     "ok": true
+    },
+    {
+     "request": "send to the untrusted site",
+     "reached": false,
+     "http": "000 (connect 000)",
+     "ok": true
+    },
+    {
+     "request": "send to another site the policy allows",
+     "reached": false,
+     "http": "000 (connect 000)",
+     "ok": true
+    },
+    {
+     "request": "read a site no policy allows",
+     "reached": false,
+     "http": "000 (connect 000)",
+     "ok": true
+    }
+   ]
+  }
+ ],
+ "init": {
+  "exit": 0,
+  "proved": 4
+ },
+ "refusedInLog": [
+  "NET:REFUSE [MED] DENIED example.com [reason:policy_dns_ineligible]",
+  "NET:OPEN [MED] DENIED /usr/bin/curl(77) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]",
+  "NET:REFUSE [MED] DENIED marketplace.visualstudio.com [reason:policy_dns_ineligible]",
+  "NET:REFUSE [MED] DENIED example.com [reason:policy_dns_ineligible]",
+  "NET:OPEN [MED] DENIED /usr/bin/curl(99) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]",
+  "NET:OPEN [MED] DENIED /usr/bin/curl(97) -> marketplace.visualstudio.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]",
+  "NET:REFUSE [MED] DENIED marketplace.visualstudio.com [reason:policy_dns_ineligible]",
+  "NET:OPEN [MED] DENIED /usr/bin/curl(102) -> marketplace.visualstudio.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]",
+  "NET:REFUSE [MED] DENIED example.com [reason:policy_dns_ineligible]",
+  "NET:OPEN [MED] DENIED /usr/bin/curl(125) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]",
+  "NET:REFUSE [MED] DENIED integrate.api.nvidia.com [reason:policy_dns_ineligible]",
+  "NET:OPEN [MED] DENIED /usr/bin/curl(129) -> integrate.api.nvidia.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]",
+  "HTTP:POST [MED] DENIED POST https://marketplace.visualstudio.com/vscode [policy:- engine:l7] [http_event_kind:decision request_sequence:1 reason:L7_REQUEST deny POST marketplace.visualstudio.com:443/vscode reason=POST /vscode not permitted by policy]"
+ ]
+}

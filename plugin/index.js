@@ -26,7 +26,7 @@ import { samPage } from './lib/sam-page.mjs';
 import { ledger, ledgerLine, sha } from './lib/ledger.mjs';
 import { endpointsIn, classify, allowsLoose, labelFor, urlOf, sendsData } from './lib/trust.mjs';
 import { checkLive } from './lib/policy-check.mjs';
-import { prove, proveSetup, separation, untrustedRules, writeAll, livePolicy, plus, oneRequest, readsBoundary, describeCounterexample } from './lib/prove.mjs';
+import { prove, proveSetup, proveWithin, separation, untrustedRules, writeAll, livePolicy, oneRequest, describeCounterexample } from './lib/prove.mjs';
 import YAML from 'yaml';
 
 const run = promisify(execFile);
@@ -288,13 +288,12 @@ export default {
             if (stray.length) throw new Error(`a credential provider's rule reaches ${stray.map((e) => `${e.host}:${e.port}`).join(', ')}, which none of Latch's policies name`);
             (want.network_policies ??= {})[n] = p;
           }
-          const f = writeAll({ live: mine, boundary: want });
-          const p = await prove(proverBin, f.boundary, f.live);
+          const p = await proveWithin(proverBin, want, mine);
           if (!p.ok) throw new Error(`OpenShell's prover did not prove the live policy is within ${label} (${p.result}${p.counterexample ? `: ${describeCounterexample(p.counterexample)}` : p.reason ? `: ${p.reason}` : ''})`);
           // The task policy as it runs, provider rules included, still can't reach an untrusted source.
           if (file === policy.task) {
             const R = YAML.parse(readFileSync(policy.read, 'utf8')) ?? {};
-            for (const s of await separation(proverBin, mine, f.live, untrustedRules(YAML.parse(text) ?? {}, R))) {
+            for (const s of await separation(proverBin, mine, untrustedRules(YAML.parse(text) ?? {}, R))) {
               if (!s.ok) throw new Error(`OpenShell's prover found the live task policy can reach an untrusted source: ${s.name.replace(/^the task policy (can't reach|names nothing on)/, '$1')} (${s.result})`);
             }
           }

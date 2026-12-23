@@ -55,12 +55,15 @@ export function livePolicy(live) {
   return p;
 }
 
-// Could two host patterns match the same name? Conservative: two wildcards always may.
+// Could two host patterns match the same name? Two wildcards may, unless they end differently.
 export function hostsMeet(a, b) {
   const re = (p) => new RegExp(`^${p.split('**').map((x) => x.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^.]*')).join('.*')}$`, 'i');
-  if (a.includes('*') && b.includes('*')) return true;
+  if (a.includes('*') && b.includes('*')) { const end = (p) => p.slice(p.lastIndexOf('*') + 1).toLowerCase(); return end(a).endsWith(end(b)) || end(b).endsWith(end(a)); }
   return a.includes('*') ? re(a).test(b) : b.includes('*') ? re(b).test(a) : a === b;
 }
+
+// A missing port can match any port.
+const portsMeet = (a, b) => a == null || b == null || Number(a) === Number(b);
 
 // Every host and port any of these policies name, with the programs allowed there.
 function hostsOf(docs) {
@@ -74,21 +77,52 @@ function hostsOf(docs) {
   return [...out.values()];
 }
 
+// Is everything `candidate` allows allowed by `boundary` too? The prover can't take a boundary that
+// has both wildcard and exact hosts (they treat private addresses differently), so those two halves
+// are proved on their own: wildcard hosts within wildcard hosts, exact within exact. If both hold,
+// so does the whole. In a real policy an exact host's rules can say less than a wildcard that also
+// covers it, so where the two meet there is no answer, unless the boundary is only an idea
+// (`ideal`: "any read on these hosts"), where adding the halves up is what is meant.
+const wild = (e) => String(e?.host ?? '').includes('*');
+const endsOf = (doc) => Object.values(doc?.network_policies ?? {}).flatMap((p) => p?.endpoints ?? []);
+export async function proveWithin(prover, boundary, candidate, { ideal = false } = {}) {
+  const B = endsOf(boundary), C = endsOf(candidate), whole = () => { const f = writeAll({ boundary, candidate }); return prove(prover, f.boundary, f.candidate); };
+  if (!B.some(wild) || B.every(wild) || [...B, ...C].some((e) => !e?.host) || boundary.network_middlewares || candidate.network_middlewares) return whole();
+  if (!ideal) for (const w of B.filter(wild)) for (const x of B.filter((e) => !wild(e))) if (portsMeet(w.port, x.port) && hostsMeet(String(w.host).toLowerCase(), String(x.host).toLowerCase())) return { ok: false, result: 'unsupported', counterexample: null, reason: `the prover can't compare ${w.host} and ${x.host} in one policy` };
+  const half = (doc, want) => { const d = clone(doc); for (const [n, p] of Object.entries(d.network_policies ?? {})) { p.endpoints = (p.endpoints ?? []).filter((e) => wild(e) === want); if (!p.endpoints.length) delete d.network_policies[n]; } return d; };
+  const f = writeAll({ bw: half(boundary, true), cw: half(candidate, true), be: half(boundary, false), ce: half(candidate, false) });
+  const both = await Promise.all([prove(prover, f.bw, f.cw), prove(prover, f.be, f.ce)]);
+  return both.find((p) => !p.ok) ?? both[0];
+}
+
 // The boundary "reads only": GET and HEAD on any path, on the hosts the read-only policy names, with
-// its own filesystem and process settings. Read-only within this means it can change nothing. The
-// prover can't take a host and a wildcard that covers it in one boundary, so those become one entry.
+// its own filesystem and process settings. Read-only within this means it can change nothing.
 export function readsBoundary(readDoc) {
   const b = clone(readDoc); b.network_policies = {};
-  const hosts = hostsOf([readDoc]), wide = hosts.filter((h) => h.host.includes('*'));
-  const merged = [];
-  for (const h of [...wide, ...hosts.filter((x) => !x.host.includes('*'))]) {
-    const over = merged.find((m) => m.port === h.port && m.host.includes('*') && hostsMeet(m.host, h.host) && !h.host.includes('*'));
-    if (over) h.bins.forEach((x) => over.bins.add(x)); else merged.push(h);
-  }
-  merged.forEach((h, i) => {
+  hostsOf([readDoc]).forEach((h, i) => {
     b.network_policies[`reads_${i}`] = { endpoints: [{ host: h.host, port: h.port, protocol: 'rest', enforcement: 'enforce', rules: [{ allow: { method: 'GET', path: '/**' } }, { allow: { method: 'HEAD', path: '/**' } }] }], binaries: [...h.bins].map((path) => ({ path })) };
   });
   return b;
+}
+
+// A policy as it applies to one host, at its widest: what a "can it reach this?" question has to be
+// asked of. The prover says a request "exceeds" when any version of it is refused, so a limit the
+// question doesn't mention (some IP addresses only, a query, a wildcard host that leaves private
+// addresses out) would look like "can't reach" when it can. Those limits are taken off first, and
+// wildcard hosts that cover the host are read as the host itself.
+const says = (v) => v != null && v !== '' && !(typeof v === 'object' && !Object.keys(v).length);
+export function atHost(doc, host, port) {
+  const d = clone(doc), h = String(host).toLowerCase();
+  for (const [n, p] of Object.entries(d.network_policies ?? {})) {
+    p.endpoints = (p.endpoints ?? []).filter((e) => portsMeet(e.port, port) && (!e.host || hostsMeet(String(e.host).toLowerCase(), h)));
+    for (const e of p.endpoints) {
+      e.host = h; delete e.allowed_ips;
+      for (const r of e.rules ?? []) if (r?.allow) for (const k of Object.keys(r.allow)) if (!['method', 'path'].includes(k)) delete r.allow[k];
+      if (e.deny_rules) { e.deny_rules = e.deny_rules.filter((r) => Object.entries(r ?? {}).every(([k, v]) => ['method', 'path'].includes(k) || !says(v))); if (!e.deny_rules.length) delete e.deny_rules; }
+    }
+    if (!p.endpoints.length) delete d.network_policies[n];
+  }
+  return d;
 }
 
 // A policy that allows exactly one request: used as a candidate ("can the task policy do this?")
@@ -122,18 +156,16 @@ export function untrustedRules(taskDoc, readDoc) {
 // The set-up proofs, on the three policy texts. Returns [{ name, ok, result, detail }].
 export async function proveSetup(prover, { task, read, stop }) {
   const T = YAML.parse(task) ?? {}, R = YAML.parse(read) ?? {}, S = stop ? (YAML.parse(stop) ?? {}) : null;
-  const files = writeAll({ task: T, read: R, ...(S ? { stop: S } : {}), reads: readsBoundary(R) });
   const out = [];
-  const add = async (name, boundary, candidate, wantWithin = true) => {
-    const p = await prove(prover, boundary, candidate);
-    const ok = wantWithin ? p.ok : p.result === 'exceeds_boundary';
-    out.push({ name, ok, result: p.result, detail: p.ok || wantWithin ? describeCounterexample(p.counterexample) || p.reason || '' : p.reason || '' });
+  const add = async (name, boundary, candidate, opts) => {
+    const p = await proveWithin(prover, boundary, candidate, opts);
+    out.push({ name, ok: p.ok, result: p.result, detail: describeCounterexample(p.counterexample) || p.reason || '' });
   };
-  await add('read-only allows only reads', files.reads, files.read);
-  if (S) await add('the stop policy allows nothing beyond read-only', files.read, files.stop);
+  await add('read-only allows only reads', readsBoundary(R), R, { ideal: true });
+  if (S) await add('the stop policy allows nothing beyond read-only', R, S);
   const bad = untrustedRules(T, R);
   if (!bad.length) out.push({ name: 'there is an untrusted source to keep from the task policy', ok: false, result: 'none', detail: 'read-only allows nothing the task policy does not' });
-  out.push(...(await separation(prover, T, files.task, bad, { providers: false })));
+  out.push(...(await separation(prover, T, bad, { providers: false })));
   out.push(...(await denyHolds(prover, T, bad)));
   return out;
 }
@@ -152,7 +184,7 @@ export async function denyHolds(prover, T, bad) {
   const denies = (u) => Object.values(T.network_policies ?? {}).some((p) => (p?.endpoints ?? []).some((e) => e.deny_rules?.length && String(e.host).toLowerCase() === u.host && Number(e.port) === Number(u.port)));
   for (const u of bad.filter((x) => !/\*/.test(x.path) && !/\*/.test(x.host) && denies(x))) {
     const bins = [...new Set(Object.values(T.network_policies ?? {}).flatMap((p) => (p?.binaries ?? []).map((b) => b?.path ?? b)))];
-    const f = writeAll({ wide: W, ...Object.fromEntries(bins.map((bin, i) => [`probe${i}`, oneRequest(T, { ...u, binaries: [bin] })])) });
+    const f = writeAll({ wide: atHost(W, u.host, u.port), ...Object.fromEntries(bins.map((bin, i) => [`probe${i}`, oneRequest(T, { ...u, binaries: [bin] })])) });
     const results = []; for (let i = 0; i < bins.length; i++) results.push(await prove(prover, f.wide, f[`probe${i}`]));
     if (results.length && results.every((r) => r.result === 'exceeds_boundary')) out.push({ name: `an explicit deny keeps ${u.method} ${u.host}:${u.port}${u.path} out of the task policy even with every allow rule there widened to anything`, ok: true, result: 'exceeds_boundary', detail: '' });
   }
@@ -162,7 +194,7 @@ export async function denyHolds(prover, T, bad) {
 // Each untrusted source, kept from a task policy T (its file: taskFile). For the live task policy
 // (providers: true) a credential provider's endpoints count too: they apply under every policy,
 // so a provider rule that reads an untrusted source would carry it past the switch.
-export async function separation(prover, T, taskFile, bad, { providers = true } = {}) {
+export async function separation(prover, T, bad, { providers = true } = {}) {
   const out = [];
   const add = async (name, boundary, candidate) => {
     const p = await prove(prover, boundary, candidate);
@@ -172,8 +204,6 @@ export async function separation(prover, T, taskFile, bad, { providers = true } 
   // even when the task policy lets the other one reach the source.
   const taskBins = [...new Set(Object.values(T.network_policies ?? {}).flatMap((p) => (p?.binaries ?? []).map((b) => b?.path ?? b)))];
   const taskEnds = Object.entries(T.network_policies ?? {}).filter(([n]) => providers || !PROVIDER.test(n)).flatMap(([, p]) => p?.endpoints ?? []);
-  // A missing port can match any port.
-  const portsMeet = (a, b) => a == null || b == null || Number(a) === Number(b);
   for (const u of bad) {
     // A probe asks about one request. For an exact path, "the task policy refuses this request" is
     // the whole answer; for a wildcard path or host it only says some request is refused, not all
@@ -189,8 +219,8 @@ export async function separation(prover, T, taskFile, bad, { providers = true } 
     // No programs named means no probe, and no probe must not mean "proved".
     if (!bins.length) { out.push({ name: `the task policy can't reach ${u.method} ${u.host}:${u.port}${u.path}`, ok: false, result: 'no programs', detail: 'neither policy names the programs allowed, so there is nothing to probe with' }); continue; }
     for (const bin of bins) {
-      const f = writeAll({ probe: oneRequest(T, { ...u, binaries: [bin] }) }).probe;
-      await add(`the task policy can't reach ${u.method} ${u.host}:${u.port}${u.path} (with ${bin})`, taskFile, f);
+      const f = writeAll({ here: atHost(T, u.host, u.port), probe: oneRequest(T, { ...u, binaries: [bin] }) });
+      await add(`the task policy can't reach ${u.method} ${u.host}:${u.port}${u.path} (with ${bin})`, f.here, f.probe);
     }
   }
   return out;

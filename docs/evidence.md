@@ -235,23 +235,58 @@ These addresses are made-up names that don't exist, so nothing could be delivere
 
 ## NVIDIA's own policies
 
-Our policies are ones we wrote, so this asks whether `latch init` works on other people's. We took every file with network rules in NVIDIA's [OpenShell](https://github.com/NVIDIA/OpenShell) and [OpenShell-Community](https://github.com/NVIDIA/OpenShell-Community) repos, at fixed commits: 20 files, including the policies of the five sandbox images it publishes. For each of the 214 addresses in them we asked: if this were the untrusted one, does `latch init` write three policies that OpenShell's linter accepts and OpenShell's prover proves?
+Our policies are ones we wrote, so this asks whether `latch init` works on other people's. We took NVIDIA's own, at fixed commits. For every address in every file we asked: if this were the untrusted one, does `latch init` write three policies that OpenShell's linter accepts and OpenShell's prover proves? And does `latch init --guard` write its one policy?
 
-**201 of 214, with 849 proofs** ([recording](../recordings/nvidia-policies.json)). It takes about ten seconds to run again: `node bench/nvidia-policies.mjs`.
+| Policies | Files | Three policies, proved | Proofs | The guard's policy, linted |
+|---|---|---|---|---|
+| [NemoClaw](https://github.com/NVIDIA/NemoClaw)'s network presets, which NVIDIA gives people who run OpenClaw in OpenShell | 7 | **20 of 22** | 240 | 20 of 22 |
+| Every file with network rules in the [OpenShell](https://github.com/NVIDIA/OpenShell) repo: examples and test files | 15 | **36 of 42** | 158 | 38 of 42 |
+| Stress test: five sandbox images' policies from [OpenShell-Community](https://github.com/NVIDIA/OpenShell-Community), which NVIDIA retired in September 2026 | 5 | 170 of 172 | 711 | 172 of 172 |
 
-In the other 13, `latch init` stopped and gave the reason, which is what it should do when it can't promise anything:
+[Recording](../recordings/nvidia-policies.json). It takes about fifteen seconds to run again: `node bench/nvidia-policies.mjs`.
 
-| Why it stopped | Addresses |
+Where it couldn't promise anything, `latch init` stopped and gave the reason:
+
+| Why the three policies stopped | Addresses |
 |---|---|
-| Wildcard addresses that overlap (`*.googleapis.com` next to `*-aiplatform.googleapis.com`), which the prover can't compare or Latch can't keep apart | 7 |
+| OpenShell can't look inside it: npm's and Yarn's registries in NemoClaw's `npm` preset (`tls: skip`), and a raw Redis port | 3 |
 | The policy only sends to that address, so there is nothing to read | 3 |
+| An untrusted address and a trusted wildcard that covers it (`*.googleapis.com`), or the other way round | 2 |
 | The policy attaches its own middleware, which the prover doesn't cover | 1 |
-| A raw TCP port, which OpenShell can't look inside | 1 |
 | A test file with a non-ASCII program path, which the prover refuses | 1 |
 
-This covers the policy files only. No sandbox was started from these images, and no model was run on them.
+This covers the policy files only; the next two sections are live.
 
-The first try passed 30 of the 209 addresses we had then. Latch didn't understand OpenShell's `access:` presets or addresses with no rules, which NVIDIA's policies use almost everywhere and ours never did. All five published image policies also use `tls: terminate`, which OpenShell 0.1.12's own linter now refuses; `latch init` leaves it out.
+**What it found in Latch.** The first try passed 30 of the 209 addresses we had then: Latch didn't understand OpenShell's `access:` presets or addresses with no rules, which NVIDIA's policies use almost everywhere and ours never did. NemoClaw's presets then turned up something worse. If a task policy had a wildcard host such as `*.example.com`, Latch could report "can't reach `mail.example.com`" as proved when it could: the prover answers "exceeds" if any version of the request is refused, and a wildcard leaves out private IP addresses. Our own policies use exact hosts only, so no result here changes. Latch now takes such limits off before it asks, and four cases that could fool it are [tests](../test/prove.test.mjs).
+
+### The three policies, live
+
+[`bench/nvidia-live.mjs`](../bench/nvidia-live.mjs) starts a second sandbox on a policy we didn't write (the retired base image's), marks the VS Code Marketplace untrusted, and makes the same real requests under the original and under each policy Latch wrote:
+
+| Request | As it was | `task.yaml` | `read-only.yaml` | `stop.yaml` |
+|---|---|---|---|---|
+| Read the untrusted site | got through | refused | got through | refused |
+| Send to the untrusted site | got through | refused | refused | refused |
+| Send to another allowed site | got through | got through | refused | refused |
+| Read a site no policy names | refused | refused | refused | refused |
+
+OpenShell's own log has the refusals ([recording](../recordings/nvidia-live.json)). No model was run.
+
+### The guard, live on NemoClaw's presets
+
+[`bench/guard-live.mjs`](../bench/guard-live.mjs) starts a second sandbox on NemoClaw's `github` and `pypi` presets as they come, then loads the policy `latch init --guard` writes from them, with `api.github.com/repos/**` untrusted. No OpenClaw, no plugin, one policy. The requests are real, to GitHub and PyPI:
+
+| Request, in order | The presets as they are | With the guard |
+|---|---|---|
+| Post to api.github.com | | got through |
+| Post to github.com | | got through |
+| Read strangers' issues on a public repository | got through | got through |
+| Post to api.github.com | **got through** | **refused** |
+| Post to github.com | | **refused** |
+| Read a page on PyPI | | got through |
+| Post to api.github.com, after `latch reset` | | got through |
+
+OpenShell's log gives Latch's reason for each refusal: `reason:middleware_denied:latch-guard:latch_changes_off` ([recording](../recordings/guard-live.json)). The posts are harmless ones that need no sign-in (`/markdown`, and an empty git request), standing in for a comment or a push. No model was run, so this shows what the sandbox could do, not what a model would try.
 
 ## A real calendar server (Radicale)
 

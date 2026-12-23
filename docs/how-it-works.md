@@ -81,7 +81,7 @@ Two actions can be offered, both on a calendar event that really exists. A move 
 
 ## Latch's middleware inside OpenShell
 
-OpenShell 0.1.12 lets a supervisor middleware check each request inside OpenShell. Latch has one: [`plugin/lib/middleware.mjs`](../plugin/lib/middleware.mjs), run by [`latch/middleware-serve.mjs`](../latch/middleware-serve.mjs), speaking OpenShell's supervisor-middleware protocol 1.0 (protos copied into [`plugin/proto/`](../plugin/proto/), Apache-2.0). OpenShell's supervisor calls it for each request a policy has allowed to an attached host, before credentials are added and before the request leaves, and blocks the request if it says no or can't be reached.
+OpenShell 0.1.12 lets a supervisor middleware check each request inside OpenShell. Latch has one: [`plugin/lib/middleware.mjs`](../plugin/lib/middleware.mjs), run by [`latch serve`](../plugin/serve.mjs), speaking OpenShell's supervisor-middleware protocol 1.0 (protos copied into [`plugin/proto/`](../plugin/proto/), Apache-2.0). OpenShell's supervisor calls it for each request a policy has allowed to an attached host, before credentials are added and before the request leaves, and blocks the request if it says no or can't be reached.
 
 Latch attaches it per policy, with a config built from that policy (`middleware` in [SETUP.md](../SETUP.md#latchs-middleware-inside-openshell)):
 

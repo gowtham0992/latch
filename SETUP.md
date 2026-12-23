@@ -78,7 +78,7 @@ Optional, and recommended. With it, OpenShell's supervisor asks Latch about each
 1. Make a CA and a certificate for the address the service will listen on (any tool; we used `openssl`). Start the service on an address both the gateway and the sandbox's supervisor reach (on Colima, this computer's network address, not localhost):
 
    ```bash
-   node latch/middleware-serve.mjs <this-computer-address>:8720 --tls <folder with server.crt and server.key> --jwt <OpenShell's jwt folder, with public.pem>
+   node plugin/latch.mjs serve <this-computer-address>:8720 --tls <folder with server.crt and server.key> --jwt <OpenShell's jwt folder, with public.pem>
    ```
 
    With `--jwt`, only calls carrying OpenShell's signed token are answered.
@@ -99,6 +99,40 @@ Optional, and recommended. With it, OpenShell's supervisor asks Latch about each
 3. Set `"middleware": "latch"` in Latch's config. After every switch Latch reads the live policy back and refuses to go on unless OpenShell holds exactly the middleware entry it sent.
 
 The certificate names the address, so a new address needs a new certificate. If the service stops, OpenShell blocks traffic to the hosts it is attached to.
+
+## The guard, for any agent
+
+The plugin works by switching policies around OpenClaw's runs, so it needs OpenClaw on the host. The guard needs only OpenShell. It covers any agent in the sandbox, including OpenClaw running inside it, and it is one policy that never changes.
+
+1. Run Latch's middleware and register it, as in steps 1 and 2 above. In NemoClaw, the registration goes in `spec.gateway.config` ([their guide](https://docs.nvidia.com/nemoclaw/v1/sandbox-network)).
+2. Write the policy from the one your sandbox runs, naming what you don't trust, then load it:
+
+   ```bash
+   latch init --guard latch --sandbox my-agent --untrusted 'api.github.com/repos/**' --always api.my-model.com
+   openshell policy set my-agent --policy ./latch-policies/guarded.yaml --wait
+   ```
+
+   `--untrusted` takes hosts, parts of hosts (`*` is one part of a path, `**` any number) or rule numbers. `--always` is for hosts the agent can't work without, such as its own model: they are left as they are and never asked about. For NemoClaw, copy the `network_middlewares` part of the file into `policy.explicit`.
+3. When changes have been turned off and you want them back, start the agent on a new chat, then run `latch reset my-agent`.
+
+(`latch` is `node plugin/latch.mjs` from a clone, or the command from `npm install -g git+https://github.com/gowtham0992/latch`.)
+
+What it does with each request, after your policy has allowed it:
+
+| | Before anything untrusted is read | After |
+|---|---|---|
+| A read from a trusted address | allowed | allowed |
+| A read from an untrusted address | allowed, and changes go off first | allowed, but not with a query string (`--queries` allows it) or a body |
+| Anything else (`POST`, `PUT`, `PATCH`, `DELETE`, …) | allowed | refused, to every address |
+
+The mark is saved on the host before the read is let through. If it can't be saved or read back, or the middleware is down, the answer is no. The sandbox can't see the file or call the service.
+
+What it doesn't do:
+
+- It goes by method. A `GET` that changes something isn't caught, and some reads use `POST`: `git clone` over HTTPS stops working after an untrusted read.
+- OpenShell's prover doesn't cover middleware, so there is no proof here as there is for the three policies. What it rests on is OpenShell asking for every request, and refusing when there's no answer.
+- It knows what the sandbox read, not what the agent remembers. That's why a reset needs a new chat.
+- We tested it on NemoClaw's published presets in an OpenShell sandbox, not on a full NemoClaw deployment.
 
 ## Use a real calendar server (CalDAV)
 

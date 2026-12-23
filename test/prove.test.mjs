@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import YAML from '../plugin/node_modules/yaml/dist/index.js';
-import { proveSetup, prove, writeAll, plus, oneRequest, readsBoundary, untrustedRules } from '../plugin/lib/prove.mjs';
+import { hostsMeet, proveSetup, proveWithin, prove, writeAll, plus, oneRequest, readsBoundary, untrustedRules } from '../plugin/lib/prove.mjs';
 import { oneOffPolicy } from '../plugin/lib/grant.mjs';
 import { HOME_HOST, HOME_PORT } from '../plugin/lib/cards.mjs';
 
@@ -95,4 +95,29 @@ test('a task endpoint with no port is near every port of a wildcard source', { s
   const near = edit(ours.task, (d) => { d.network_policies.school_page = { endpoints: [{ host: 'host.openshell.internal', protocol: 'rest', enforcement: 'enforce', rules: [{ allow: { method: 'GET', path: '/notices/today' } }] }], binaries: [{ path: '/usr/bin/curl' }] }; });
   const bad = await proveSetup(prover, { task: near, read, stop: ours.stop });
   assert.ok(bad.some((p) => !p.ok && p.result === 'overlap'), 'an endpoint with no port could reach port 8712');
+});
+
+// Other people's policies use wildcard hosts, IP limits and query rules. The prover says a request
+// "exceeds" when any version of it is refused, so each of these once looked like "can't reach".
+const ep = (host, rules, more = {}) => ({ host, port: 443, protocol: 'rest', enforcement: 'enforce', rules, ...more }), get = (path, more = {}) => ({ allow: { method: 'GET', path, ...more } });
+const one = (...endpoints) => YAML.stringify({ version: 1, network_policies: { a: { endpoints, binaries: [{ path: '/usr/bin/curl' }] } } });
+test("a limit the question doesn't mention is never mistaken for \"can't reach\"", { skip }, async () => {
+  const read = one(ep('mail.example.com', [get('/others')])), apart = async (...e) => (await proveSetup(prover, { task: one(...e), read })).filter((p) => /the task policy/.test(p.name)).every((p) => p.ok);
+  assert.equal(await apart(ep('*.example.com', [get('/**')])), false, 'a wildcard host that covers it');
+  assert.equal(await apart(ep('mail.example.com', [get('/**')], { allowed_ips: ['10.1.0.0/16'] })), false, 'some IP addresses only');
+  assert.equal(await apart(ep('mail.example.com', [get('/**', { query: { a: 'b' } })])), false, 'some queries only');
+  assert.equal(await apart(ep('mail.example.com', [get('/**')], { deny_rules: [{ method: 'GET', path: '/others', query: { a: 'b' } }] })), false, 'denied for some queries only');
+  assert.equal(await apart(ep('mail.example.com', [get('/family')]), ep('*.example.org', [get('/**')])), true, 'really apart, next to an unrelated wildcard');
+});
+test('a policy with wildcard and exact hosts is proved in two halves, and only where that is sound', { skip }, async () => {
+  const doc = (...e) => YAML.parse(one(...e)), all = [get('/**')], B = doc(ep('*.wiki.example', all), ep('api.example.com', [get('/a')]));
+  assert.equal((await proveWithin(prover, B, B)).ok, true);
+  assert.equal((await proveWithin(prover, B, doc(ep('*.wiki.example', all), ep('api.example.com', [get('/b')])))).result, 'exceeds_boundary', 'the exact half says no');
+  assert.equal((await proveWithin(prover, B, doc(ep('*.wiki.example', [{ allow: { method: 'POST', path: '/x' } }])))).result, 'exceeds_boundary', 'the wildcard half says no');
+  assert.equal((await proveWithin(prover, B, doc(ep('*.other.example', all)))).ok, false, 'a host it never named');
+  const meet = doc(ep('*.wiki.example', all), ep('en.wiki.example', [get('/a')])); assert.equal((await proveWithin(prover, meet, meet)).result, 'unsupported', 'one covers the other: no answer');
+  assert.equal((await proveWithin(prover, readsBoundary(meet), meet, { ideal: true })).ok, true); assert.equal((await proveWithin(prover, readsBoundary(meet), doc(ep('en.wiki.example', [{ allow: { method: 'POST', path: '/a' } }])), { ideal: true })).ok, false);
+});
+test('wildcard hosts meet unless they end differently', () => {
+  for (const [a, b, want] of [['*.run.app', '*.sentry.io', false], ['*.googleapis.com', '*-ai.googleapis.com', true], ['*.a.example', '*.example', true], ['*.example', 'x.example', true], ['*.example', 'example', false]]) assert.equal(hostsMeet(a, b), want, `${a} ${b}`);
 });

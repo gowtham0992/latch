@@ -4,6 +4,8 @@
 //   node plugin/init.mjs                         reads the live policy of your sandbox and asks
 //   node plugin/init.mjs --untrusted 2,3         no question: rules 2 and 3 are untrusted (a host works too)
 //   node plugin/init.mjs --from my-policy.yaml   start from a policy file instead of the sandbox
+//   node plugin/init.mjs --guard latch            one policy for Latch's middleware instead of three (any agent, no plugin);
+//                                                --always <host> for the agent's own model, --queries to allow ?query after a read
 //   options: --sandbox <name>  --out <folder> (default ./latch-policies)  --openshell <path>  --force  --apply
 //
 // It changes nothing in OpenShell or OpenClaw: it writes three files, checks them with OpenShell's
@@ -13,13 +15,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import YAML from 'yaml';
-import { pick, rulesOf, splitPolicy, yamlOf } from './lib/init-policies.mjs';
+import { guardPolicy, pick, pickForGuard, rulesOf, splitPolicy, yamlOf } from './lib/init-policies.mjs';
 import { proveSetup } from './lib/prove.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
 const has = (name) => args.includes(`--${name}`);
-if (has('help') || has('h')) { console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 9).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
+if (has('help') || has('h')) { console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 11).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
 
 const openshell = opt('openshell') ?? 'openshell';
 const sh = (a) => execFileSync(openshell, a, { encoding: 'utf8', env: { ...process.env, OPENSHELL_COLOR: 'never' }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -51,6 +53,19 @@ if (picked === undefined) {
   picked = await rl.question('\nWhich of these reads come from people or places you don\'t trust (other people\'s email, web pages, shared files)?\nNumbers or hosts, separated by commas: ');
   rl.close();
 }
+if (has('guard')) {
+  // One policy, no switching: OpenShell asks Latch's middleware about each request.
+  const file = join(out, 'guarded.yaml'); let g;
+  try { const p = pickForGuard(rules, String(picked).split(/[\s,]+/).filter(Boolean)); g = guardPolicy(doc, p.untrusted, { parts: p.parts, always: String(opt('always') ?? '').split(/[\s,]+/).filter(Boolean), name: /^[\w-]+$/.test(opt('guard') ?? '') ? opt('guard') : 'latch', queries: has('queries') }); } catch (err) { fail(err.message); }
+  if (!has('force') && existsSync(file)) fail(`${file} already exists. Use --force to replace it, or --out <folder>.`);
+  mkdirSync(out, { recursive: true }); writeFileSync(file, yamlOf('guard', g.policy));
+  try { sh(['policy', 'lint', file]); } catch (err) { fail(`OpenShell's linter rejected ${file}:\n${`${err.stdout ?? ''}${err.stderr ?? ''}`.trim() || err.message}`); }
+  console.log(`\nWrote ${file}, and OpenShell's linter accepts it.\nUntrusted: ${g.untrusted.map((u) => `${u.host}${u.port ? `:${u.port}` : ''}${u.path ?? ''}`).join(', ')}. After the first read there, every change from the sandbox is refused until you run \`latch reset\`.`);
+  if (g.opened.length) console.log(`Note: ${g.opened.join(', ')} had no protocol, so OpenShell couldn't look inside. They are plain HTTP (protocol: rest) now, or Latch couldn't see a change there.`);
+  console.log(`\nTo use it, with Latch's middleware running and registered (SETUP.md, "The guard"):\n\n  openshell policy set ${opt('sandbox') ?? '<sandbox>'} --policy ${file} --wait`);
+  process.exit(0);
+}
+
 let untrusted, split;
 try { const p = pick(rules, String(picked).split(/[\s,]+/).filter(Boolean)); untrusted = p.untrusted; split = splitPolicy(doc, untrusted, p.drop); } catch (err) { fail(err.message); }
 

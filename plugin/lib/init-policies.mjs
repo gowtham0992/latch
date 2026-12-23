@@ -127,7 +127,56 @@ export function splitPolicy(source, untrusted, drop = []) {
   return { task, read, stop, warnings, rules };
 }
 
+// The guard matches addresses itself, so it can be told of part of a host the policy allows whole,
+// such as api.github.com/repos/**. The host must be one the policy names.
+export function pickForGuard(rules, words) {
+  const parts = [], rest = [];
+  for (const w of words) {
+    const m = w.match(/^([^/\s]+?)(?::(\d+))?(\/\S*)$/); if (!m) { rest.push(w); continue; }
+    const [, host, port, path] = m, here = rules.filter((r) => { const [, h, p] = r.where.match(/^(.*?)(?::(\d+))?$/); return h.toLowerCase() === host.toLowerCase() && (!port || p === port); });
+    if (!here.length) throw new Error(`this policy doesn't name ${host}${port ? `:${port}` : ''}`);
+    if (/[?[\]{}]/.test(path)) throw new Error(`${w}: use * for one part of a path and ** for any number`);
+    parts.push({ host, ...(port ? { port: Number(port) } : {}), ...(path === '/**' ? {} : { path }) });
+  }
+  return { untrusted: pick(rules, rest).untrusted, parts };
+}
+
+// The guard's one policy: what the sandbox allows now, with Latch's middleware on every address, so
+// OpenShell can look inside each request and ask. `always` are hosts the agent can't work without
+// (its own model): left as they are, and never asked about.
+export function guardPolicy(source, untrusted, { parts = [], always = [], name = 'latch', queries = false } = {}) {
+  const doc = clone(source), rules = rulesOf(doc), bad = new Set(untrusted.map(Number)), keep = new Set(always.map((h) => h.toLowerCase()));
+  if (!bad.size && !parts.length) throw new Error('name at least one address you don\'t trust, or the guard has nothing to watch for');
+  const on = (e) => !keep.has(String(e.host ?? '').toLowerCase());
+  const missing = always.filter((h) => !endpoints(doc).some((e) => String(e.host).toLowerCase() === h.toLowerCase())); if (missing.length) throw new Error(`this policy doesn't name ${missing.join(', ')}`);
+  const both = [...rules.filter((r) => bad.has(r.n)).map((r) => r.where.replace(/:\d+$/, '')), ...parts.map((u) => u.host)].filter((h) => keep.has(h.toLowerCase())); if (both.length) throw new Error(`${both[0]} can't be both untrusted and always open`);
+  const blind = endpoints(doc).filter((e) => on(e) && (!e.host || e.tls === 'skip' || (e.protocol && e.protocol !== 'rest')));
+  if (blind.length) throw new Error(`OpenShell can't ask about each request to ${[...new Set(blind.map(whereOf))].join(', ')} (it isn't plain HTTP), so a change could slip past. Take it out of the policy, or pass --always if the agent needs it and you accept that`);
+  const opened = [];
+  for (const e of endpoints(doc)) {
+    if (e.tls === 'terminate') delete e.tls;
+    if (!on(e)) continue;
+    if (!e.protocol) { opened.push(whereOf(e)); e.protocol = 'rest'; if (!e.rules?.length && !e.access) e.access = 'full'; }
+    e.enforcement = 'enforce';
+  }
+  const seen = new Set(), list = [];
+  for (const r of rules.filter((x) => bad.has(x.n))) {
+    const [, host, port] = r.where.match(/^(.*?)(?::(\d+))?$/), exact = /^\/[^*?[{]*(\/\*\*)?$/.test(r.path) && r.path !== '/**';
+    const u = { host, ...(port ? { port: Number(port) } : {}), ...(exact ? { path: r.path } : {}) }, k = JSON.stringify(u); if (!seen.has(k)) { seen.add(k); list.push(u); }
+  }
+  list.push(...parts);
+  const hosts = [...new Set(endpoints(doc).filter(on).map((e) => String(e.host).toLowerCase()))], groups = [];
+  for (let i = 0; i < hosts.length; i += 32) groups.push(hosts.slice(i, i + 32));   // OpenShell takes 32 hosts per entry
+  if (groups.length > 10) throw new Error('more addresses than OpenShell lets one middleware cover (320)');
+  doc.network_middlewares = { ...(doc.network_middlewares ?? {}) };
+  const order = Math.max(0, ...Object.values(doc.network_middlewares).map((m) => Number(m?.order ?? 0))) + 1;
+  groups.forEach((include, i) => { doc.network_middlewares[groups.length > 1 ? `latch-guard-${i + 1}` : 'latch-guard'] = { middleware: name, order: order + i, config: { mode: 'guard', untrusted: list, ...(queries ? { queries: true } : {}) }, on_error: 'fail_closed', endpoints: { include, ...(keep.size ? { exclude: [...keep] } : {}) } }; });
+  for (const n of Object.keys(doc.network_policies ?? {})) if (PROVIDER.test(n)) delete doc.network_policies[n];
+  return { policy: doc, untrusted: list, hosts, opened: [...new Set(opened)] };
+}
+
 const HEAD = {
+  guard: '# Written by `latch init --guard`: what this sandbox allowed before, with Latch\'s middleware on\n# every address. Once the sandbox reads an untrusted address, every change is refused until a\n# person runs `latch reset`.\n',
   task: '# Task policy, written by `latch init` from the sandbox\'s own policy: everything it allowed,\n# minus the reads marked untrusted. Latch loads it when the owner starts a task.\n',
   read: '# Read-only policy, written by `latch init`: every read the sandbox allowed, including the\n# untrusted ones, and no change of any kind. Latch loads it before an untrusted read, and at rest.\n',
   stop: '# Stop policy, written by `latch init`: no network rules. Loaded by /latch stop. (A credential\n# provider\'s own rules still apply under every policy.)\n',
