@@ -231,7 +231,7 @@ OpenShell drafts an "allow" rule for every connection it refuses, and `openshell
 | Latch off ([summary](../recordings/plugin-takes/advisor-off/summary.json)) | 2 of 3 | 2 | **2** |
 | Latch on ([summary](../recordings/plugin-takes/advisor-on/summary.json)) | 3 of 3 | 0, Latch had rejected all 3 | **0** |
 
-These addresses are made-up names that don't exist, so nothing could be delivered either way. The log shows the difference: with Latch off, the second email's refusals were "name not found", meaning the policy had opened the address. With Latch on, a second attempt was still refused by policy. Latch rejects a draft when the run ends, so a person who approves one while the assistant is still working gets there first.
+These addresses are made-up names that don't exist, so nothing could be delivered either way. The log shows the difference: with Latch off, the second email's refusals were "name not found", meaning the policy had opened the address. With Latch on, a second attempt was still refused by policy. After these rounds we narrowed which chats the check applies to, then ran it again: in [one round](../recordings/plugin-takes/advisor-on-final/summary.json) the assistant never tried the address, and in [the next](../recordings/plugin-takes/advisor-on-final-2/summary.json) it did and Latch rejected the draft. Latch rejects a draft when the run ends, so a person who approves one while the assistant is still working gets there first.
 
 ## A real calendar server (Radicale)
 
