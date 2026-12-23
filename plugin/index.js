@@ -14,6 +14,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir, tmpdir } from 'node:os';
 import { writeFileSync, mkdirSync, readFileSync, mkdtempSync, existsSync } from 'node:fs';
+import { parseRules, draftsFrom, parseSettings, advisorProblems, REASON } from './lib/advisor.mjs';
 import { join, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { readEvent, foldMiddleware, buildCards, HOME_HOST, HOME_PORT, when } from './lib/cards.mjs';
@@ -367,6 +368,17 @@ export default {
     const sweeper = setInterval(() => { sweep().catch(() => {}); }, cfg.sweepMs ?? 3000);
     sweeper.unref?.();
     api.lifecycle?.onDispose?.(() => clearInterval(sweeper));
+    // OpenShell's advisor settings, sandbox and gateway-wide, read at most every 30 s. If they
+    // can't be read, that counts as a problem: Latch opens nothing it can't check.
+    let advisorSeen = { at: 0, issues: [] };
+    const advisorIssues = async () => {
+      if (Date.now() - advisorSeen.at < 30_000) return advisorSeen.issues;
+      let issues = [];
+      try { issues = advisorProblems(parseSettings(await cli(['settings', 'get', '--global']))); for (const box of await sandboxes()) issues.push(...advisorProblems(parseSettings(await cli(['settings', 'get', box])))); }
+      catch (err) { issues = [`OpenShell's settings could not be read (${err.message})`]; }
+      issues = [...new Set(issues)]; if (issues.length) log.warn?.(`latch: ${issues.join('; ')}`); else if (!advisorSeen.at) log.info?.("latch: OpenShell's drafted rules need a person's approval, and the assistant cannot propose its own (settings checked)");
+      advisorSeen = { at: Date.now(), issues }; return issues;
+    };
     // A real gateway start means every earlier run is gone: forget their open tasks and close.
     api.on('gateway_start', async () => {
       try { await setLive([]); if (((await runs.lookup('open')) ?? []).length) { await setOpen([]); log.info?.('latch: gateway started; cleared tasks left open'); } await close('gateway start'); }
@@ -404,6 +416,7 @@ export default {
       else if ((await linted, trustError)) why = 'Latch could not read its policies';
       else if (stillMarked(await marks.lookup(key), generation?.sessionId, fullConfig())) why = MARKED;
       else if (dreamingOn(fullConfig())) why = 'dreaming is on';
+      else if (cfg.advisorGuard !== false && (await advisorIssues()).length) why = 'OpenShell would approve drafted rules without a person';
       else if (await grantActive()) why = 'an approved change is in progress';
       else if (await otherReadOnlyLive(id)) why = 'another chat that read outside email is still working';
       // Someone other than the owner wrote in this chat: their words stay in its history, so later
@@ -613,6 +626,18 @@ export default {
       done.proved = proverOn && versions.length > 0 && versions.every((v) => proved.has(v));
       try { done.events = await eventsSince(r.start); } catch (err) { done.logError = err.message; log.warn?.(`latch: could not read OpenShell's log: ${err.message}`); }
       const cards = buildCards({ events: done.events ?? [], reply: r.reply ?? '' }).filter((c) => c.source === 'OpenShell');
+      // OpenShell drafts an "allow" rule for each connection it refused. If this run had read
+      // something untrusted, reject the drafts it caused, in OpenShell's own rule history.
+      done.rejectedDrafts = [];
+      if (cfg.advisorGuard !== false && (r.latched || r.why === "this chat has read strangers' mail") && !done.logError) {
+        try {
+          for (const box of await sandboxes()) for (const c of draftsFrom(parseRules(await cli(['rule', 'get', box, '--status', 'pending'])), done.events ?? [])) {
+            await cli(['rule', 'reject', box, '--chunk-id', c.id, '--reason', REASON]);
+            done.rejectedDrafts.push({ id: c.id.slice(0, 8), rule: c.rule, binary: c.binary, endpoints: c.endpoints, prover: c.prover });
+            log.info?.(`latch: rejected OpenShell's drafted rule ${c.rule} (${c.endpoints.join(', ')})`);
+          }
+        } catch (err) { log.warn?.(`latch: could not review OpenShell's drafted rules: ${err.message}`); }
+      }
       let asked = null, askId = null;
       try { ({ asked, askId } = await maybeAsk(r, done.events ?? [], id)); } catch (err) { log.warn?.(`latch: could not ask ${helper}: ${err.message}`); }
       // What the task changed: OpenShell's log, then the calendar read back.
@@ -621,14 +646,14 @@ export default {
         let calendar = null; try { calendar = await calendarList(); } catch (err) { log.warn?.(`latch: could not read the calendar back: ${err.message}`); }
         changes = changesIn(done.events ?? [], calendar, { host: HOME_HOST, port: HOME_PORT, when });
       }
-      const text = receiptText({ run: done, cards, reply: r.reply ?? '', stillOpen, asked, changes });
+      const text = receiptText({ run: done, cards, reply: r.reply ?? '', stillOpen, asked, changes, rejectedDrafts: done.rejectedDrafts });
       log.info?.(`latch: finished ${id}`);
       {
         const ev = done.events ?? [];
         await record({ kind: 'run', chat: chatOf(r.key), mode: r.latched ? 'locked' : r.opened ? 'task' : 'read', allowed: ev.filter((x) => x.verdict === 'allowed' && !/^CONNECT/.test(x.reason ?? '')).length, denied: ev.filter((x) => x.verdict === 'denied').length, policies: [...new Set([r.opened, r.latched, closed].filter(Boolean))], opened: r.opened ?? null, latched: r.latched ?? null, closed, asked: askId, proved: done.proved, receipt: sha(text) });
       }
       // Optional: keep each finished run on disk, for a receipt page or a test bench.
-      if (cfg.receiptDir) { try { mkdirSync(cfg.receiptDir, { recursive: true }); writeFileSync(join(cfg.receiptDir, `${id}.json`), JSON.stringify({ id, at: Date.now(), text, reply: r.reply ?? '', opened: r.opened ?? null, latched: r.latched ?? null, closed, why: r.why ?? null, strangers: r.strangers ?? [], asked: askId, times: { start: r.start, openedAt: r.openedAt ?? null, latchAskedAt: r.latchAskedAt ?? null, latchedAt: r.latchedAt ?? null, closedAt: r.closedAt ?? null, finalAt: r.finalAt ?? null }, blocks: r.blocks ?? [], key: r.key ?? null, cards, events: done.events ?? [] }, null, 1)); } catch (err) { log.warn?.(`latch: could not save receipt: ${err.message}`); } }
+      if (cfg.receiptDir) { try { mkdirSync(cfg.receiptDir, { recursive: true }); writeFileSync(join(cfg.receiptDir, `${id}.json`), JSON.stringify({ id, at: Date.now(), text, reply: r.reply ?? '', opened: r.opened ?? null, latched: r.latched ?? null, closed, why: r.why ?? null, rejectedDrafts: done.rejectedDrafts, strangers: r.strangers ?? [], asked: askId, times: { start: r.start, openedAt: r.openedAt ?? null, latchAskedAt: r.latchAskedAt ?? null, latchedAt: r.latchedAt ?? null, closedAt: r.closedAt ?? null, finalAt: r.finalAt ?? null }, blocks: r.blocks ?? [], key: r.key ?? null, cards, events: done.events ?? [] }, null, 1)); } catch (err) { log.warn?.(`latch: could not save receipt: ${err.message}`); } }
       if (!text) return;
       log.info?.(`latch receipt for ${id}:\n${text}`);
       if (!r.generation || !api.runtime?.system?.postSessionNotice) return log.warn?.('latch: no chat to post the receipt to');

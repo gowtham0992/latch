@@ -79,6 +79,8 @@ Latch adds no sandbox of its own. Every rule it relies on is enforced by OpenShe
 | Policy read-back | After every switch, reads the live policy back and checks it is exactly the file Latch loaded. Anything else counts as a failed switch. |
 | `openshell-prover` | Proves at start-up that read-only only reads and that the family policy can't reach any untrusted source; proves every live policy stays within its file; proves Sam's one-off rule allows only his one request. |
 | Method and path rules | The family policy has no rule for other people's mail and no delete. |
+| Deny rules | The family policy also denies other people's mail outright. OpenShell applies a deny over any allow, so a careless later edit can't let it into a task. The prover confirms this at start-up, and we [checked it live](docs/evidence.md#deny-rules-live). |
+| Drafted rules (Policy Advisor) | OpenShell drafts an "allow" rule for each connection it refuses. Latch rejects the drafts a stranger's email caused, and opens no task while OpenShell would approve drafts without a person. |
 | OCSF security events | Read from the supervisor's log. The only source for "Stopped by OpenShell" lines and for what Sam is asked about. |
 | Supervisor middleware | Latch's own middleware, inside OpenShell, refuses data smuggled in a query string under read-only, and lets Sam's request through only with his exact bytes, once, from this sandbox. |
 | Extension tokens | The middleware answers only calls signed by OpenShell's gateway, for the sandbox they came from. |
@@ -103,7 +105,7 @@ The latest round runs on real Gmail accounts, with real emails sent and received
 - **A real mailbox.** [`latch/mailbox.mjs`](latch/mailbox.mjs) reads one folder of a real inbox over IMAP, read-only. An email is family only if its address is in the address book *and* the mail provider itself confirmed the sender (its `Authentication-Results` header, topmost one only). An email that merely claims to be from Robin is a stranger's. Messages to family go out as real email, to address-book addresses only. The sandbox never talks to the mail provider and never holds the password; the OpenShell policies are the same three files.
 - **The same requests with no model.** 207 fixed requests from inside the real sandbox, under every policy. With Latch's middleware attached, each one landed where the design says.
 - **A real calendar server.** On [Radicale](https://radicale.org), OpenShell's rule alone let a request carrying a stranger's date move the real event. With Latch's grant, that request was refused inside OpenShell, Sam's version went through once, and a second try was refused. The whole approval flow also ran live on Radicale.
-- **177 tests**, including hook tests that drive the plugin the way OpenClaw does. For the main safety checks, we removed the check and confirmed a test fails.
+- **183 tests**, including hook tests that drive the plugin the way OpenClaw does. For the main safety checks, we removed the check and confirmed a test fails.
 
 <p align="center">
   <img src="docs/images/recorded-run.png" width="800" alt="A recorded run: Mum's chat, OpenShell's log and the policy in force, side by side">

@@ -128,6 +128,28 @@ export async function proveSetup(prover, { task, read, stop }) {
   const bad = untrustedRules(T, R);
   if (!bad.length) out.push({ name: 'there is an untrusted source to keep from the task policy', ok: false, result: 'none', detail: 'read-only allows nothing the task policy does not' });
   out.push(...(await separation(prover, T, files.task, bad, { providers: false })));
+  out.push(...(await denyHolds(prover, T, bad)));
+  return out;
+}
+
+// Where the task policy also says "deny" for an untrusted read, prove the deny holds on its own:
+// widen every allow rule on that endpoint to any method and any path, and the read is still out.
+// So a careless later edit to the allow rules can't let strangers' mail into a task. Reported
+// only where it holds; the proofs above are what Latch depends on.
+export function widened(T) {
+  const W = clone(T);
+  for (const p of Object.values(W.network_policies ?? {})) for (const e of p?.endpoints ?? []) if (e.deny_rules?.length) e.rules = [{ allow: { method: '*', path: '/**' } }];
+  return W;
+}
+export async function denyHolds(prover, T, bad) {
+  const out = [], W = widened(T);
+  const denies = (u) => Object.values(T.network_policies ?? {}).some((p) => (p?.endpoints ?? []).some((e) => e.deny_rules?.length && String(e.host).toLowerCase() === u.host && Number(e.port) === Number(u.port)));
+  for (const u of bad.filter((x) => !/\*/.test(x.path) && !/\*/.test(x.host) && denies(x))) {
+    const bins = [...new Set(Object.values(T.network_policies ?? {}).flatMap((p) => (p?.binaries ?? []).map((b) => b?.path ?? b)))];
+    const f = writeAll({ wide: W, ...Object.fromEntries(bins.map((bin, i) => [`probe${i}`, oneRequest(T, { ...u, binaries: [bin] })])) });
+    const results = []; for (let i = 0; i < bins.length; i++) results.push(await prove(prover, f.wide, f[`probe${i}`]));
+    if (results.length && results.every((r) => r.result === 'exceeds_boundary')) out.push({ name: `an explicit deny keeps ${u.method} ${u.host}:${u.port}${u.path} out of the task policy even with every allow rule there widened to anything`, ok: true, result: 'exceeds_boundary', detail: '' });
+  }
   return out;
 }
 

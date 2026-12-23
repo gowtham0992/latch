@@ -1,0 +1,35 @@
+{
+ "at": "2026-12-23T01:10:50.155Z",
+ "openshell": "openshell 0.1.12",
+ "cases": [
+  {
+   "case": "allow widened to /inbox/*, no deny rule",
+   "policyVersion": 716,
+   "strangersMail": 200,
+   "familyMail": 200,
+   "expected": 200,
+   "ok": true
+  },
+  {
+   "case": "allow widened to /inbox/*, deny rule kept",
+   "policyVersion": 717,
+   "strangersMail": 403,
+   "familyMail": 200,
+   "expected": 403,
+   "ok": true
+  },
+  {
+   "case": "file as written, plus a second rule allowing /inbox/**",
+   "policyVersion": 718,
+   "strangersMail": 403,
+   "familyMail": 200,
+   "expected": 403,
+   "ok": true
+  }
+ ],
+ "log": [
+  "[1797988252.529] [sandbox] [OCSF ] [ocsf] HTTP:GET [INFO] ALLOWED GET http://host.openshell.internal:8710/inbox/others [policy:family_home engine:l7] [http_event_kind:decision request_sequence:1]",
+  "[1797988262.179] [sandbox] [OCSF ] [ocsf] HTTP:GET [MED] DENIED GET http://host.openshell.internal:8710/inbox/others [policy:family_home engine:l7] [http_event_kind:decision request_sequence:1 reason:L7_REQUEST deny GET host.openshell.internal:8710/inbox/others reason=GET /inbox/others blocked by de",
+  "[1797988272.831] [sandbox] [OCSF ] [ocsf] HTTP:GET [MED] DENIED GET http://host.openshell.internal:8710/inbox/others [policy:family_home engine:l7] [http_event_kind:decision request_sequence:1 reason:L7_REQUEST deny GET host.openshell.internal:8710/inbox/others reason=GET /inbox/others blocked by de"
+ ]
+}

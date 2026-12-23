@@ -37,7 +37,7 @@ export function changesIn(events, calendar, { host, port, when }) {
 const clipTitle = (t) => { const s = String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim(); return s.length > 60 ? `${s.slice(0, 59)}…` : s; };
 
 // `asked` is a line saying Latch has asked the helper about a refused action (see grant.mjs).
-export function receiptText({ run, cards, reply, stillOpen = false, asked = null, changes = null }) {
+export function receiptText({ run, cards, reply, stillOpen = false, asked = null, changes = null, rejectedDrafts = [] }) {
   const lines = [];
   // What was read that the task doesn't trust, in the words of the user's labels (lib/trust.mjs).
   // Runs recorded before labels existed were all about strangers' email.
@@ -57,6 +57,8 @@ export function receiptText({ run, cards, reply, stillOpen = false, asked = null
     }
   } else if (run.why === "this chat has read strangers' mail") {
     lines.push(`Your assistant could only read this time, because this chat has ${run.markWhat ?? 'read email from outside the family'}.`);
+  } else if (run.why === 'OpenShell would approve drafted rules without a person') {
+    lines.push("Your assistant could only read this time. OpenShell is set to approve new rules without a person, or to let the assistant propose its own, or Latch could not check. Ask your helper to look at OpenShell's settings.");
   } else if (run.why === 'dreaming is on') {
     lines.push("Your assistant could only read this time. OpenClaw's dreaming memory is on, and it could carry email from outside the family into later tasks. Ask your helper to turn it off.");
   } else if (run.why === 'Latch could not read its policies') {
@@ -64,6 +66,8 @@ export function receiptText({ run, cards, reply, stillOpen = false, asked = null
   } else if (run.why === 'another chat that read outside email is still working') {
     lines.push('Your assistant could only read this time, because another chat that has read email from outside the family was still working. Ask again in a minute.');
   }
+  // 1b. Standing requests the refused attempts left behind in OpenShell, and what Latch did.
+  for (const d of rejectedDrafts ?? []) lines.push(`OpenShell had drafted a rule to let ${d.binary ? d.binary.split('/').pop() : 'the assistant'} reach ${d.endpoints.join(' and ')} from now on. Latch rejected it.`);
   // 2. What OpenShell stopped.
   for (const c of cards) {
     lines.push(`${c.kind === 'stopped' ? 'Stopped by OpenShell' : 'Check this'}: ${c.title}`);

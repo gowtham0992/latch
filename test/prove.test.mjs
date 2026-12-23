@@ -23,7 +23,8 @@ test('the untrusted sources are what read-only may read and the task policy may 
 
 test('the prover proves all of Latch\'s promises on our own policies', { skip }, async () => {
   const proofs = await proveSetup(prover, ours);
-  assert.equal(proofs.length, 4);
+  assert.equal(proofs.length, 5);
+  assert.ok(proofs.some((p) => /explicit deny keeps GET .*\/inbox\/others out/.test(p.name)), 'the deny is proved on its own');
   for (const p of proofs) assert.ok(p.ok, `${p.name}: ${p.result} ${p.detail}`);
 });
 
@@ -35,8 +36,11 @@ test('each promise fails when it is broken, with a counterexample', { skip }, as
   const stop = await proveSetup(prover, { ...ours, stop: edit(ours.stop, (d) => { d.network_policies = { x: { endpoints: [{ host: 'host.openshell.internal', port: 8710, protocol: 'rest', enforcement: 'enforce', rules: [{ allow: { method: 'DELETE', path: '/calendar/events/*' } }] }], binaries: [{ path: '/usr/bin/curl' }] } }; }) });
   assert.ok(!stop.find((p) => /stop policy/.test(p.name)).ok);
   // A task policy that can read strangers' mail through a broad rule.
-  const broad = await proveSetup(prover, { ...ours, task: edit(ours.task, (d) => { d.network_policies.family_home.endpoints[0].rules[0] = { allow: { method: 'GET', path: '/inbox/**' } }; }) });
-  assert.ok(!broad.find((p) => /inbox\/others/.test(p.name)).ok, 'GET /inbox/** reaches /inbox/others');
+  const broad = await proveSetup(prover, { ...ours, task: edit(ours.task, (d) => { delete d.network_policies.family_home.endpoints[0].deny_rules; d.network_policies.family_home.endpoints[0].rules[0] = { allow: { method: 'GET', path: '/inbox/**' } }; }) });
+  assert.ok(!broad.find((p) => /can't reach .*inbox\/others/.test(p.name)).ok, 'GET /inbox/** reaches /inbox/others');
+  // The same careless edit with the deny rule left in place: still proved out.
+  const kept = await proveSetup(prover, { ...ours, task: edit(ours.task, (d) => { d.network_policies.family_home.endpoints[0].rules[0] = { allow: { method: 'GET', path: '/inbox/**' } }; }) });
+  assert.ok(kept.find((p) => /can't reach .*inbox\/others/.test(p.name)).ok, 'the deny rule holds against the wide allow');
   // A rule that isn't enforced can't be proved.
   const audit = await proveSetup(prover, { ...ours, read: edit(ours.read, (d) => { d.network_policies.school_page.endpoints[0].enforcement = 'audit'; }) });
   assert.ok(audit.some((p) => !p.ok));

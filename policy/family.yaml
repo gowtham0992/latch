@@ -22,5 +22,9 @@ network_policies:
           - allow: { method: PATCH, path: "/calendar/events/*" }   # move an event, never delete one
           - allow: { method: POST, path: /messages/robin }          # named family members only
           - allow: { method: POST, path: /messages/sam }
+        # Said out loud as well. OpenShell applies a deny over any allow, so strangers' mail stays out
+        # of a task even if a later edit widens the allow rules above. Latch asks the prover to confirm it.
+        deny_rules:
+          - { method: "*", path: /inbox/others }
     binaries:
       - path: /usr/bin/curl

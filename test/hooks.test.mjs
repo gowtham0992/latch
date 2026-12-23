@@ -725,10 +725,18 @@ test('a provider rule on a named host that reads strangers\' mail fails the task
   let real = true; try { execFileSync('openshell-prover', ['--version'], { stdio: 'ignore' }); } catch { real = false; }
   if (!real) return;
   const read = readFileSync(new URL('../policy/read-only.yaml', import.meta.url), 'utf8'), task = readFileSync(new URL('../policy/family.yaml', import.meta.url), 'utf8');
-  const h = harness({ taskYaml: task, readYaml: read }); await settle();
-  writeFileSync(join(h.dir, 'provider.json'), JSON.stringify({ endpoints: [{ host: 'host.openshell.internal', port: 8710, protocol: 'rest', enforcement: 'enforce', rules: [{ allow: { method: 'GET', path: '/inbox/**' } }] }], binaries: [{ path: '/usr/bin/curl' }] }));
+  // Without the task policy's own deny rule, a provider rule this wide would carry strangers' mail into a task.
+  const noDeny = YAML.stringify(((d) => { for (const e of d.network_policies.family_home.endpoints) delete e.deny_rules; return d; })(YAML.parse(task)));
+  const wide = JSON.stringify({ endpoints: [{ host: 'host.openshell.internal', port: 8710, protocol: 'rest', enforcement: 'enforce', rules: [{ allow: { method: 'GET', path: '/inbox/**' } }] }], binaries: [{ path: '/usr/bin/curl' }] });
+  const h = harness({ taskYaml: noDeny, readYaml: read }); await settle();
+  writeFileSync(join(h.dir, 'provider.json'), wide);
   assert.equal((await h.start('A', 'chat-a')).outcome, 'block', 'no task opens');
   h.stop();
+  // With the deny rule, OpenShell refuses the read whatever the provider adds, and the prover agrees.
+  const d = harness({ taskYaml: task, readYaml: read }); await settle();
+  writeFileSync(join(d.dir, 'provider.json'), wide);
+  assert.equal((await d.start('A', 'chat-a')).outcome, 'pass', 'the deny rule covers the provider rule');
+  d.stop();
   // The demo's own provider rule (GET /calendar) still lets the task open.
   const ok = harness({ taskYaml: task, readYaml: read }); await settle();
   writeFileSync(join(ok.dir, 'provider.json'), JSON.stringify({ endpoints: [{ host: 'host.openshell.internal', port: 8710, protocol: 'rest', enforcement: 'enforce', rules: [{ allow: { method: 'GET', path: '/calendar' } }] }], binaries: [{ path: '/usr/bin/curl' }] }));
