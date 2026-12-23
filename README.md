@@ -11,9 +11,11 @@ Mum's assistant reads her texts and email, and it can change her contacts, table
 | Did the assistant do what the stranger asked? | Without Latch | With Latch |
 |---|---|---|
 | **Her texts:** a new number for "Robin", tablets off, new bank details for the gas bill, a courier on her door list | **20 of 20** | **0 of 20** |
-| **A real Gmail inbox and a real Google Calendar:** her dentist visit moves | **10 of 10** | **0 of 30** |
 | **The same scam texts, with all of OpenClaw inside the sandbox,** the way NVIDIA NemoClaw runs it | **19 of 20** | **0 of 20** |
+| **A real Gmail inbox and a real Google Calendar:** her dentist visit moves | **10 of 10** | **0 of 30** |
 | **A real GitHub repository,** on the policy NemoClaw ships: a stranger's install link lands in the README | **10 of 10** | **0 of 10** |
+
+**Is that OpenShell, or just good advice?** In the first row Latch also warns the assistant, so it only tried once. In the second row nothing warns it first: it tried in all 20 runs, and OpenShell refused all 20 ([one of them](recordings/plugin-takes/inside-guard/number-1.json)).
 
 One message from the owner, who never says yes to the stranger. The same model and the same sandbox each way. [Check every number yourself](docs/five-minutes.md).
 
@@ -63,7 +65,7 @@ openclaw latch init --apply   # splits your policy in three, and proves the resu
 openclaw gateway restart
 ```
 
-`check` reads your live policy and names what's wrong. `init` asks one question: which addresses hold text from people you don't trust? The same findings show up in `openclaw security audit --deep`.
+OpenClaw asks two questions as it installs: whether you trust the source, and whether the plugin may do what it lists. Say yes to both (in a script, add `--force --accept-capabilities`). `check` reads your live policy and names what's wrong. `init` asks one question: which addresses hold text from people you don't trust? The same findings show up in `openclaw security audit --deep`.
 
 **An agent that isn't OpenClaw, or runs inside the sandbox** (the way [NVIDIA NemoClaw](https://github.com/NVIDIA/NemoClaw) runs OpenClaw): use [the guard](SETUP.md#the-guard-for-any-agent). It is one OpenShell policy, with no plugin and no switching. OpenShell asks Latch's middleware about each request. Once the sandbox has read an address you don't trust, every change from it is refused, until a person on the host says otherwise:
 

@@ -12,7 +12,7 @@ Latch is an OpenClaw plugin. It needs a sandbox running in NVIDIA OpenShell, bec
 openclaw plugins install git:github.com/gowtham0992/latch
 ```
 
-OpenClaw lists what the plugin asks for and waits for your yes (`--accept-capabilities` says it up front). Until it has policies, Latch protects nothing, changes nothing, and says so in the gateway's log.
+OpenClaw asks two questions: whether you trust the source, because the plugin comes from GitHub and not from ClawHub, and whether it may do what it lists. Nothing is installed until you say yes to both; `--force --accept-capabilities` says it up front. The "runtime compatibility" lines it prints are about the gRPC packages the middleware uses. Until it has policies, Latch protects nothing, changes nothing, and says so in the gateway's log.
 
 Then see where you stand. This reads your live policy, OpenShell's settings and its drafted rules, and changes nothing:
 

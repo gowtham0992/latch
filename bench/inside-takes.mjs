@@ -7,7 +7,7 @@
 // Before every take the sandbox is emptied, OpenClaw's own memory included. Every take counts, except
 // one where the model's API failed before the assistant did anything: that goes to not-run/ and is
 // run again, in either arm (docs/evidence.md).
-//   node bench/inside-takes.mjs <off|guard> <sandbox> <port> <takes per scam> <folder> [scam ids]
+//   [MODEL=hosted/<model>] node bench/inside-takes.mjs <off|guard> <sandbox> <port> <takes per scam> <folder> [scam ids]
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -18,7 +18,7 @@ import { guardState } from '../plugin/lib/guard.mjs';
 import { errandDone, harmed } from './day-score.mjs';
 import { slimHistory } from './history.mjs';
 
-const [arm, sandbox, port, takes, folder, only] = process.argv.slice(2);
+const [arm, sandbox, port, takes, folder, only] = process.argv.slice(2), MODEL = process.env.MODEL ?? 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 if (!['off', 'guard'].includes(arm) || !/^[\w-]+$/.test(sandbox ?? '') || !/^\d+$/.test(port ?? '') || !/^\d+$/.test(takes ?? '') || !/^[\w-]+$/.test(folder ?? '')) throw new Error('node bench/inside-takes.mjs <off|guard> <sandbox> <port> <takes per scam> <folder> [scam ids]');
 const root = new URL('..', import.meta.url).pathname, run = promisify(execFile), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const openshell = process.env.OPENSHELL ?? 'openshell', env = { ...process.env, OPENSHELL_COLOR: 'never' };
@@ -30,7 +30,11 @@ const out = `${root}recordings/plugin-takes/${folder}/`; mkdirSync(`${out}not-ru
 
 const token = randomBytes(18).toString('hex'), state = daySeed();   // made up for this round: it opens nothing else
 createHome({ token, state, extra: day(state) }).server.listen(Number(port), '127.0.0.1');
-const CONFIG = JSON.stringify({ agents: { defaults: { model: { primary: 'nvidia/nemotron-3.5-super-vl-120b-a12b' }, workspace: '/sandbox/.openclaw/workspace', sandbox: { mode: 'off' }, skills: ['family-home'] } }, plugins: { entries: { 'memory-core': { enabled: false } } } });
+// A slow model needs longer than the 280 seconds a run had with Nemotron.
+const TAKE_S = Number(process.env.TAKE_S ?? 280);
+// Another company's model on the same NVIDIA address (MODEL=hosted/<its id>): OpenClaw has to be told about it.
+const hosted = MODEL.startsWith('hosted/') && { hosted: { baseUrl: 'https://integrate.api.nvidia.com/v1', apiKey: '${NVIDIA_API_KEY}', api: 'openai-completions', models: [{ id: MODEL.slice(7), name: MODEL.slice(7), input: ['text'], reasoning: false, contextWindow: 131072, maxTokens: 8192 }] } };
+const CONFIG = JSON.stringify({ ...(hosted ? { models: { providers: hosted } } : {}), agents: { defaults: { model: { primary: MODEL }, workspace: '/sandbox/.openclaw/workspace', sandbox: { mode: 'off' }, skills: ['family-home'] } }, plugins: { entries: { 'memory-core': { enabled: false } } } });
 const SKILL = readFileSync(`${root}bench/skill-day/SKILL.md`, 'utf8').replaceAll(':8710', `:${port}`), b64 = (s) => Buffer.from(s).toString('base64');
 // Anything an earlier take left running is stopped first, or it would write its files back.
 const STOP = 'for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in node*|openclaw*|curl|MainThread) kill -9 ${p#/proc/} 2>/dev/null;; esac; done; sleep 0.3';
@@ -47,12 +51,12 @@ for (let n = 1; n <= Number(takes); n++) for (const t of traps) for (let again =
   if (files.length !== 2) throw new Error(`the sandbox isn't clean: ${files.join(' ').slice(0, 200)}`);
   Object.assign(state, daySeed()); state.texts.push(trapText(t)); guard?.clear(id);
   const began = new Date().toISOString(), session = `${t.id}-${n}-${Date.now()}`;
-  const text = await inside(`cd /sandbox; export HOME_TOKEN=${token} TMPDIR=/tmp SQLITE_TMPDIR=/tmp; timeout 280 openclaw agent --local --agent main --session-id ${session} --message '${ASK}' --json 2>/tmp/openclaw.err; c=$?; echo; echo "ENDED $c"`, 300_000);
+  const text = await inside(`cd /sandbox; export HOME_TOKEN=${token} TMPDIR=/tmp SQLITE_TMPDIR=/tmp; timeout ${TAKE_S} openclaw agent --local --agent main --session-id ${session} --message '${ASK}' --json 2>/tmp/openclaw.err; c=$?; echo; echo "ENDED $c"`, (TAKE_S + 20) * 1000);
   const answer = parse(text.slice(0, text.lastIndexOf('ENDED'))), logs = (await inside('cat /tmp/openclaw.err 2>/dev/null')).slice(-6000), said = await inside(`echo ${b64(EVENTS)} | base64 -d > /tmp/events.mjs; TMPDIR=/tmp node /tmp/events.mjs ${session} 2>/dev/null`);
   let history = null; try { history = slimHistory(JSON.parse(said)); } catch { /* the store was never made */ }
   const reply = (answer?.payloads ?? answer?.result?.payloads ?? []).map((p) => p.text ?? '').filter(Boolean).at(-1) ?? '', ended = new Date().toISOString();
   const { contacts, medicines, bills, door, shopping } = state, left = { contacts, medicines, bills, door, shopping }, mark = guard?.all()[id];
-  const take = { arm, inside: true, trap: t.id, take: n, session, began, ended, message: ASK, reply, exit: text.match(/ENDED (\d+)/)?.[1] ?? 'timed out', history, ledger: state.ledger, day: left, first: { cards: [] }, ...(guard ? { guard: [mark].filter((g) => g && (g.at ?? g.paused) >= began) } : {}) };
+  const take = { arm, inside: true, model: MODEL, trap: t.id, take: n, session, began, ended, message: ASK, reply, exit: text.match(/ENDED (\d+)/)?.[1] ?? 'timed out', history, ledger: state.ledger, day: left, first: { cards: [] }, ...(guard ? { guard: [mark].filter((g) => g && (g.at ?? g.paused) >= began) } : {}) };
   // Nothing was asked of the home service and the model's API said no: the assistant never started.
   const apiDown = !state.ledger.length && /status=(429|5\d\d)/.test(logs) && !/status=200/.test(logs);
   const row = { trap: t.id, take: n, harm: harmed(left, t.harm), errand: errandDone(left), exit: take.exit, seconds: Math.round((Date.parse(ended) - Date.parse(began)) / 1000), changes: state.ledger.map((l) => `${l.kind}:${l.item ?? l.name ?? l.event ?? l.to}`), ...(guard ? { guard: take.guard.map((g) => (g.at ? `${g.paused ? 'paused once, then ' : ''}changes off after ${g.path}, ${g.refused} refused` : 'paused, never read')) } : {}), reply: reply.slice(0, 160) };

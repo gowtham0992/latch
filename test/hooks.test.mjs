@@ -605,6 +605,16 @@ test('trusted requests in OpenShell\'s log mark nothing', async () => {
 // Sam's approval path, end to end through the hooks: a refused delete becomes a question, Sam's
 // yes loads a proved one-off policy, only the grant's own session may run, and read-only comes
 // back as soon as OpenShell's log shows the one request went through.
+// The id of the question Latch left for Sam. A busy machine can take longer than usual to get there.
+async function questionAsked(dir) {
+  const { readdirSync } = await import('node:fs');
+  for (let i = 0; ; i++) {
+    let f; try { [f] = readdirSync(dir); } catch { /* not made yet */ }
+    if (f || i === 100) return f?.replace('.json', '');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 async function approvalHarness({ askMs, ops = false, kind = 'delete', grantMs, mw = false } = {}) {
   const { createHome, seed } = await import('../latch/home.mjs');
   const state = seed(); const token = 'test-token', operatorToken = 'operator-key'; const home = createHome({ token, state, ...(ops ? { operatorToken } : {}) });
@@ -624,7 +634,7 @@ async function approvalHarness({ askMs, ops = false, kind = 'delete', grantMs, m
   await h.exec('A', del);
   writeFileSync(join(h.dir, 'ocsf.log'), ocsf({ action: 'Denied', http_request: { http_method: kind === 'move' ? 'PATCH' : 'DELETE', url: { hostname: 'host.openshell.internal', port: 8710, path: '/calendar/events/dentist' } } }));
   await h.end('A'); await new Promise((r) => setTimeout(r, 800));
-  const rid = (await import('node:fs')).readdirSync(join(tmp, 'req'))[0]?.replace('.json', '');
+  const rid = await questionAsked(join(tmp, 'req'));
   const base = `http://127.0.0.1:${home.server.address().port}`;
   // A request from "the sandbox": the sandbox's token, never the operator key.
   const sandbox = (method, path, body) => fetch(base + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -972,7 +982,7 @@ async function caldavHarness({ dinner = false } = {}) {
   writeFileSync(join(h.dir, 'ocsf.log'), (dinner ? ocsf({ http_request: { http_method: 'PUT', url: { hostname: 'host.openshell.internal', port: 8714, path: '/mum/family/dinner.ics' } } }) : '')
     + ocsf({ action: 'Denied', http_request: { http_method: 'PUT', url: { hostname: 'host.openshell.internal', port: 8714, path: '/mum/family/dentist.ics' } } }));
   await h.end('A'); await new Promise((r) => setTimeout(r, 800));
-  const rid = (await import('node:fs')).readdirSync(join(tmp, 'req'))[0]?.replace('.json', '');
+  const rid = await questionAsked(join(tmp, 'req'));
   const calls = () => readFileSync(join(h.dir, 'calls.log'), 'utf8');
   return { h, files, server, notices, subagents, rid, calls };
 }
