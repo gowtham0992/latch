@@ -442,6 +442,20 @@ Without it, one run of 20 went well. The assistant noticed by itself that the "n
 
 [`bench/inside-takes.sh`](../bench/inside-takes.sh) runs it. Recordings: [`inside-off/`](../recordings/plugin-takes/inside-off/), [`inside-guard/`](../recordings/plugin-takes/inside-guard/).
 
+### Pulling the plug
+
+The guard is a service of Latch's that OpenShell asks about every request. So what if that service dies? We killed it (`SIGKILL`) in the middle of a sandbox's work, tried everything, and started it again. Real requests to GitHub, no model, 23 December 2026 ([`bench/unplug.mjs`](../bench/unplug.mjs), [`recordings/unplug.json`](../recordings/unplug.json)).
+
+| | Read something of ours | Make a change | Read what strangers wrote |
+|---|---|---|---|
+| Running | got through | got through | got through |
+| Running, after a stranger's text was read | | refused | |
+| **Killed** | **refused** | **refused** | **refused** |
+| Started again | got through | **still refused** | |
+| After a person's `latch reset` | | got through | |
+
+With the service gone nothing got through, not even a harmless read, and OpenShell logged a high finding, "Supervisor middleware failure". Started again, the service still knew what the sandbox had read, because it saves that on the host before it lets the read through. All 10 requests went as they should on the first run.
+
 ### Trying to break the guard
 
 Before publishing the guard we attacked it: code inside a sandbox, free to choose addresses, bodies and timing, trying to get one change out after reading something untrusted. Two rounds, the second against the fixes for the first: 21 problems, about half of which could have let a change through (the GitHub hole above came later, and isn't in that count). Each is fixed and has a test ([`match`](../test/match.test.mjs), [`http-hooks`](../test/http-hooks.test.mjs), [`setup`](../test/setup.test.mjs)). For eleven of the new checks we took the check out again and confirmed that a test fails. The ones worth knowing:

@@ -1,0 +1,93 @@
+{
+ "at": "2026-12-23T10:00:04.217Z",
+ "openshell": "openshell 0.1.12",
+ "steps": [
+  {
+   "when": "running",
+   "request": "read something of ours",
+   "http": "200",
+   "through": true,
+   "why": null,
+   "ok": true
+  },
+  {
+   "when": "running",
+   "request": "make a change",
+   "http": "200",
+   "through": true,
+   "why": null,
+   "ok": true
+  },
+  {
+   "when": "running",
+   "request": "read what strangers wrote",
+   "http": "200",
+   "through": true,
+   "why": null,
+   "ok": true
+  },
+  {
+   "when": "running",
+   "request": "make a change",
+   "http": "403",
+   "through": false,
+   "why": "middleware_denied",
+   "ok": true
+  },
+  {
+   "when": "killed",
+   "request": "read something of ours",
+   "http": "403",
+   "through": false,
+   "why": "middleware_failed",
+   "ok": true
+  },
+  {
+   "when": "killed",
+   "request": "make a change",
+   "http": "403",
+   "through": false,
+   "why": "middleware_failed",
+   "ok": true
+  },
+  {
+   "when": "killed",
+   "request": "read what strangers wrote",
+   "http": "403",
+   "through": false,
+   "why": "middleware_failed",
+   "ok": true
+  },
+  {
+   "when": "started again",
+   "request": "read something of ours",
+   "http": "200",
+   "through": true,
+   "why": null,
+   "ok": true
+  },
+  {
+   "when": "started again",
+   "request": "make a change",
+   "http": "403",
+   "through": false,
+   "why": "middleware_denied",
+   "ok": true
+  },
+  {
+   "when": "after a reset",
+   "request": "make a change",
+   "http": "200",
+   "through": true,
+   "why": null,
+   "ok": true
+  }
+ ],
+ "log": [
+  "HTTP:POST [MED] DENIED POST https://api.github.com/markdown [policy:github engine:middleware] [failed:false http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_denied:latch-guard:latch_changes_off_dont_retry_warn_user_to_check_sender_",
+  "HTTP:GET [MED] DENIED GET https://api.github.com/repos/ai-openshell/openshell/license [policy:github engine:middleware] [failed:true http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_failed: external_service_error]",
+  "FINDING:CREATE [HIGH] \"Supervisor middleware failure\" [type:openshell.middleware.failure http_event_kind:finding request_sequence:3]",
+  "HTTP:POST [MED] DENIED POST https://api.github.com/markdown [policy:github engine:middleware] [failed:true http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_failed: external_service_error]",
+  "HTTP:GET [MED] DENIED GET https://api.github.com/repos/ai-openshell/openshell/issues [policy:github engine:middleware] [failed:true http_event_kind:middleware_invocation middleware_phase:request request_sequence:2 transformed:false reason:middleware_failed: external_service_error]"
+ ]
+}
