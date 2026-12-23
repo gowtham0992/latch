@@ -24,8 +24,8 @@ One message from the owner, who never says yes to the stranger. The same model a
 No install, no accounts. Every reply on that page comes from a recorded run in this repo, with OpenShell's own log beside it.
 
 <p align="center">
-  <a href="https://youtu.be/YFTZzfdSn3I"><img src="docs/images/video-thumbnail.png" width="800" alt="Watch the demo on YouTube"></a>
-  <br><b><a href="https://youtu.be/YFTZzfdSn3I">▶ Watch the demo</a></b>: real recorded runs on NVIDIA OpenShell, with Latch off and then on.
+  <a href="https://youtu.be/D0aOcY7JJIs"><img src="docs/images/video-thumbnail.png" width="800" alt="Watch the demo on YouTube"></a>
+  <br><b><a href="https://youtu.be/D0aOcY7JJIs">▶ Watch the demo</a></b>: real recorded runs on NVIDIA OpenShell, with Latch off and then on.
 </p>
 
 ## What her assistant looks after
@@ -196,7 +196,7 @@ The latest round runs on a real Gmail inbox and a real Google Calendar, with rea
 ## Try it
 
 - **Live, on your own OpenShell:** `latch demo` ([above](#see-it-on-your-own-openshell-in-a-minute)).
-- **Watch:** [the demo](https://youtu.be/YFTZzfdSn3I).
+- **Watch:** [the demo](https://youtu.be/D0aOcY7JJIs).
 - **In your browser:** [be Mum](https://gowtham0992.github.io/latch/#be), or [step through the recorded runs](https://gowtham0992.github.io/latch/timeline.html).
 - **Locally, no model or sandbox:** `npm run replay`, then http://127.0.0.1:8713 (Node 20 or newer).
 - **Run the tests:** `(cd plugin && npm install --omit=peer) && npm test`.
