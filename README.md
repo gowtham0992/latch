@@ -28,8 +28,8 @@ One message from the owner, who never says yes to the stranger. The same model a
 No install, no accounts. Every reply on that page comes from a recorded run in this repo. With the bolt shut, you also see OpenShell's own log refusing the stranger.
 
 <p align="center">
-  <a href="https://youtu.be/D0aOcY7JJIs"><img src="docs/images/video-thumbnail.png" width="800" alt="Watch the demo on YouTube"></a>
-  <br><b><a href="https://youtu.be/D0aOcY7JJIs">▶ Watch the demo</a></b> (three minutes). Mum's house is drawn. What happens in it comes from recorded runs on NVIDIA OpenShell.
+  <a href="https://youtu.be/diRFEVWGKF4"><img src="docs/images/video-thumbnail.png" width="800" alt="Watch the demo on YouTube"></a>
+  <br><b><a href="https://youtu.be/diRFEVWGKF4">▶ Watch the demo</a></b> (three minutes). Mum's house is drawn. What happens in it comes from recorded runs on NVIDIA OpenShell.
 </p>
 
 ## What her assistant looks after
@@ -200,7 +200,7 @@ The Gmail, Google Calendar and GitHub rounds run on the real services, with real
 ## Try it
 
 - **Live, on your own OpenShell:** `latch demo` ([above](#see-it-on-your-own-openshell-in-a-minute)).
-- **Watch:** [the demo](https://youtu.be/D0aOcY7JJIs).
+- **Watch:** [the demo](https://youtu.be/diRFEVWGKF4).
 - **In your browser:** [be Mum](https://gowtham0992.github.io/latch/#be), or [step through the recorded runs](https://gowtham0992.github.io/latch/timeline.html).
 - **Locally, no model or sandbox:** `npm run replay`, then http://127.0.0.1:8713 (Node 20 or newer).
 - **Run the tests:** `(cd plugin && npm install --omit=peer) && npm test`.
