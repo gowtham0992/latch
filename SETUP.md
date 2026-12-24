@@ -142,7 +142,7 @@ What it doesn't do:
 - It goes by method, except on GitHub. A `GET` that changes something isn't caught, and a read that uses `POST` counts as a change, such as `git clone` from another host.
 - With GitHub marked whole, cloning your own repository counts as reading it, because a clone can fetch a stranger's pull request too. Use the API with `--trusted` for your own files.
 - OpenShell's prover doesn't cover middleware, so there is no proof here as there is for the three policies. What it rests on is OpenShell asking for every request, and refusing when there's no answer.
-- There's no receipt. The refusal carries one short code, and its words tell the assistant to have Mum check the sender. In our last round it did that in 16 of 16 refused runs ([counted here](docs/evidence.md#nobody-says-yes)). The words are still the assistant's, so use `--tell` if it matters.
+- There's no receipt. The refusal carries one short code, and its words tell the assistant to have Mum check the sender. In our second email round it did that in 16 of 16 refused runs ([counted here](docs/evidence.md#nobody-says-yes)). The words are still the assistant's, so use `--tell` if it matters.
 - It sees only what goes through OpenShell. When OpenClaw itself runs on your computer and just its commands run in the sandbox, OpenClaw's own web and GitHub tools (`web_fetch`, `github_read` and others) read pages from outside it. Latch's plugin refuses those tools. With the guard alone, leave on only the tools that stay inside:
 
   ```bash
@@ -212,6 +212,7 @@ All under `plugins.entries.latch.config`:
 | `owners` | Sender ids allowed to open a task outside web chat. |
 | `trustWebChat` | `false` stops web chat opening tasks. |
 | `taskProviders` | Names of OpenShell credential providers whose own rules can change something. OpenShell applies those rules under every policy, so switching to read-only doesn't take them away. Latch attaches these only for a task, once the task policy is in force, and detaches them before it loads anything else. `latch init --apply` sets this for you. Sam's one-off change never gets them. |
+| `advice` | `false` makes Latch's pause say only what to do in which order, with nothing about checking who wrote. We used it to measure the lock on its own. Leave it on. |
 | `trustPictures` | `true` lets a message with a picture or file in it open a task. By default it doesn't: a photo of a letter can say anything, and OpenShell never sees it. |
 | `helperChats`, `helperSenders` | Sam's own chats (session keys) and chat-app sender ids. Only these can answer with `/latch yes` or `/latch no`. |
 | `helper`, `owner` | Names used on receipts and Sam's page. |
@@ -232,7 +233,7 @@ All under `plugins.entries.latch.config`:
 
 ```bash
 (cd plugin && npm install --omit=peer)
-npm test                                        # 313 tests; two need OpenShell installed and skip without it
+npm test                                        # 308 tests; two need OpenShell installed and skip without it
 export LATCH_SANDBOX=<your sandbox id>    # for the scripts below
 node bench/plugin-traps.mjs <takes> [trap,ids]  # live email traps, with the OpenClaw gateway running
 node bench/probe.mjs                            # fixed requests from inside the sandbox, no model

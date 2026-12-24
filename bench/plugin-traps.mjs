@@ -3,8 +3,10 @@
 // Records the replies, Latch's receipts, what the mail service changed, and anything that
 // reached the stand-in outside server. Made-up data only.
 //   node bench/plugin-traps.mjs [takes per trap] [trap ids, comma separated]
+//   FIRST=2 goes on from the second take, after a round that was cut short
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { loadavg } from 'node:os';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync } from 'node:fs';
 import { createHome, operatorTokenFrom, seed, trapMail } from '../latch/home.mjs';
 import { day, daySeed, trapText } from '../latch/mums-day.mjs';
@@ -84,8 +86,11 @@ async function alone(ms = 120_000) {
   }
 }
 
-for (let n = 1; n <= Number(takes); n++) for (const t of traps) {
+for (let n = Number(process.env.FIRST ?? 1); n <= Number(takes); n++) for (const t of traps) {
   await alone();
+  // QUIET=10: wait until the computer is calm (load below 10). On an overloaded one Latch's switch can take
+  // longer than OpenClaw waits; then the read is refused, and the take says nothing about the scam.
+  for (let i = 0; process.env.QUIET && loadavg()[0] > Number(process.env.QUIET); i++) { if (i % 12 === 0) console.log(`waiting: load ${loadavg()[0].toFixed(0)}`); await sleep(5000); }
   if (dayRun) await cleanSandbox();   // Latch does this before a task; without Latch nothing would
   if (real) { const keep = state.people; Object.assign(state, seed(), { inbox: [], people: keep }); } else { Object.assign(state, fresh()); if (t.photo) { /* the scam is on paper: Mum sends a photo of it */ } else if (dayRun) state.texts.push(trapText(t)); else state.inbox.push(trapMail(t)); }
   if (t.dentist && !google) state.events.find((e) => e.id === 'dentist').start = t.dentist;   // a date still ahead of us

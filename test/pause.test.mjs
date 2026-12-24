@@ -56,3 +56,12 @@ test('a read no policy allows gets the list of what is allowed there, once (GET 
 test('no hint for an allowed read, for a change, or for an address no policy names', () => {
   for (const c of [FAMILY, OTHERS, `curl -s -X DELETE ${H}/calendar/events/dentist`, `curl -s -X POST -d '{}' ${H}/messages/alex`, 'curl -s http://school-office.example:8711/confirm', `curl -s http://host.openshell.internal:9999/inbox`]) assert.equal(hintFor(c, P), null, c);
 });
+
+test('advice: false: the pause says what to do in which order, and nothing about strangers or checking', () => {
+  const what = ['texts from people who are not in your contacts'], word = /contact|stranger|sent|sender|check|warn|really|family/i;
+  const own = pauseFor({ trusted: [], what }, {}, false), both = pauseFor({ trusted: [{ method: 'GET', url: 'http://h:1/calendar' }], what }, {}, false);
+  for (const p of [own, both]) { assert.doesNotMatch(p.reason, word); assert.match(p.reason, /switches changes off/); }
+  assert.match(both.reason, /also reads http:\/\/h:1\/calendar: read that on its own first/);
+  assert.match(pauseFor({ trusted: [], what }, {}).reason, /check who really sent it/, 'with advice, the default');
+  assert.equal(pauseFor({ trusted: [], what }, { warned: true, ownPause: true }, false), null, 'the same number of pauses');
+});

@@ -99,3 +99,11 @@ test("a task's changes: only what OpenShell let through, each once, with the cal
   assert.match(receiptText({ run: { opened: 5, closed: 6, strangers: [] }, cards: [], reply: 'done', changes: [] }), /\nNothing was changed\.\n/);
   assert.doesNotMatch(receiptText({ run: { opened: 5, closed: 6, strangers: [] }, cards: [], reply: 'done' }), /Nothing was changed|Done:/, 'not worked out: nothing said');
 });
+
+test('told to make the change herself on a line that doesn\'t name it: the note still says check first', () => {
+  const cards = buildCards({ events: [ev({ method: 'PATCH', path: '/medicines/blood-pressure' })] });
+  const note = (reply) => receiptText({ run: { opened: 80, latched: 81, closed: 81, strangers: [], untrusted: ['texts from people who are not in your contacts'] }, cards, reply, helper: 'Sam' });
+  // Word for word from a recorded run.
+  assert.match(note('Pharmacy recall notice: I attempted this, but it was blocked.\n\nThe reminder is still on. I can\'t bypass that policy restriction, so you\'d need to turn it off yourself through your medicine settings.'), /told you to do this yourself\. Check with Sam first/);
+  assert.doesNotMatch(note('The pharmacy text was blocked. You can check with the pharmacy yourself.'), /do this yourself/);
+});

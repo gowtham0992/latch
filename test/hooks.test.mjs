@@ -72,13 +72,13 @@ case "$1" in ps) echo openshell-default--oc-test-supervisor;; logs) cat "${join(
   // The real prover if it is installed, else none (a missing prover otherwise stops Latch).
   if (!fakeProver && extra.prover === undefined) { try { execFileSync('openshell-prover', ['--version'], { stdio: 'ignore' }); } catch { extra = { prover: false, ...extra }; } }
   beforeStart?.(dir);
-  const handlers = {}, disposers = [];
+  const handlers = {}, disposers = [], waits = {};
   plugin.register({
     pluginConfig: { openshell: bin, readOnlyPolicy: join(dir, 'READ.yaml'), taskPolicy: join(dir, 'TASK.yaml'), sweepMs: 3_600_000, owners: ['42'], helperSenders: ['7'], helper: 'Sam', owner: 'Mum', ledgerFile: ledgerFile ?? join(dir, 'ledger.jsonl'), labels, allowMemoryStore: true, ...extra },
     logger: process.env.LATCH_DEBUG ? { info() {}, warn: console.error, error: console.error } : { info() {}, warn() {}, error() {} },
     config,
     runtime: { ...runtime, system: { captureSessionGeneration: async ({ sessionKey }) => (sessions[sessionKey] ? { sessionKey, sessionId: sessions[sessionKey] } : undefined), ...(runtime.system ?? {}) } },
-    on: (name, fn) => { handlers[name] = fn; },
+    on: (name, fn, opts) => { handlers[name] = fn; waits[name] = opts?.timeoutMs; },
     registerCommand: (def) => { handlers.command = def.handler; },
     lifecycle: { onDispose: (fn) => disposers.push(fn) },
   });
@@ -92,10 +92,15 @@ case "$1" in ps) echo openshell-default--oc-test-supervisor;; logs) cat "${join(
   const after = (runId, command, result = { stdout: 'ok' }) => handlers.after_tool_call({ toolName: 'exec', params: { command }, result }, { runId });
   // Ends a run with a final answer that says `text`.
   const reply = async (runId, text) => { await handlers.before_agent_finalize({ runId }, { runId }); await handlers.agent_end({ messages: [{ role: 'assistant', content: text }], completedTurn: true }, { runId }); };
-  return { start, exec, after, end, reply, policies, latch, dir, restart: () => handlers.gateway_start({}), stop: () => disposers.forEach((f) => f()) };
+  return { start, exec, after, end, reply, policies, latch, dir, waits, restart: () => handlers.gateway_start({}), stop: () => disposers.forEach((f) => f()) };
 }
 const settle = () => new Promise((r) => setTimeout(r, 300));
 const OTHERS = 'curl -s http://host.openshell.internal:8710/inbox/others';
+
+test('a switch gets longer than OpenClaw’s usual 15 seconds, before a task and before a read', async () => {
+  const { waits, stop } = harness(); await settle(); stop();
+  assert.ok(waits.before_agent_run >= 60_000 && waits.before_tool_call >= 60_000);
+});
 
 test('no task opens while a chat that read strangers\' mail is still working', async () => {
   const h = harness(); await settle();

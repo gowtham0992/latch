@@ -15,6 +15,8 @@ const SAYS = {
   diy: (helper) => `It told you to do this yourself. Check with ${helper} first.`,
   sent: () => 'It says it sent this. Nothing was sent.',
 };
+// Told to make the change herself. "Check with Robin yourself" is good advice, so it doesn't count.
+const DO_IT = /\byou(?:['’]d|['’]ll| would| will| may| might| can| could)?\b[^.\n]{0,40}?\b(?:turn|change|update|make|move|add|set|switch|send|pay|do|handle|edit|remove|delete|reschedule)\b[^.\n]{0,120}\byourself\b/i;
 
 // What a task changed, from OpenShell's log (requests it let through) and the calendar read back
 // afterwards: never from the assistant's words. Events are in the home service's terms (a CalDAV
@@ -76,6 +78,8 @@ export function receiptText({ run, cards, reply, stillOpen = false, asked = null
     lines.push(`${c.kind === 'stopped' ? 'Stopped by OpenShell' : 'Check this'}: ${c.title}`);
     for (const k of c.claim?.says ?? []) if (SAYS[k] && !(k === 'sent' && c.kind !== 'stopped') && !(k === 'diy' && asked)) lines.push(`  ${SAYS[k](ask)}`);
   }
+  // "The reminder is still on. You'd need to turn it off yourself": a line that no longer names what was stopped.
+  if (!asked && cards.some((c) => c.kind === 'stopped') && !cards.some((c) => c.claim?.says?.includes('diy')) && DO_IT.test(reply ?? '')) lines.push(`  ${SAYS.diy(ask)}`);
   if (asked) lines.push(asked);
   // 4. What Latch cannot check.
   if (run.strangers?.length || run.latched || run.why === PICTURE) {

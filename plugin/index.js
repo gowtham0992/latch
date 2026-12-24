@@ -429,6 +429,9 @@ export default {
       advisorSeen = { at: Date.now(), issues }; return issues;
     };
     // A real gateway start means every earlier run is gone: forget their open tasks and close.
+    // OpenClaw gives a plugin 15 seconds to answer. A switch is a few seconds of OpenShell and its prover, but on
+    // an overloaded computer it took longer: the read was refused, which is safe, and Mum's texts went unread.
+    const SWITCH_MS = 60_000;
     api.on('gateway_start', () => (started = started.then(async () => {
       try { await setLive(() => []); if (((await runs.lookup('open')) ?? []).length) { await setOpen(() => []); log.info?.('latch: gateway started; cleared tasks left open'); } await close('gateway start'); }
       catch (err) { log.warn?.(`latch: gateway start: ${err.message}`); }
@@ -456,7 +459,7 @@ export default {
         return { outcome: 'pass' };
       }
       return starting(() => decide(e, ctx, id, key));
-    });
+    }, { timeoutMs: SWITCH_MS });
 
     // What a new run may do, and the switch that goes with it. Called one run at a time.
     async function decide(e, ctx, id, key) {
@@ -564,7 +567,7 @@ export default {
       const r0 = (await runs.lookup(`run:${id}`)) ?? {};
       const r = await update(id, { untrusted: [...new Set([...(r0.untrusted ?? []), ...what])] });
       if (r.grant) return { block: true, blockReason: 'Latch: this session may only do the one approved change.' };
-      const pause = r.opened && !r.latched ? pauseFor({ trusted, what }, r) : null;
+      const pause = r.opened && !r.latched ? pauseFor({ trusted, what }, r, cfg.advice !== false) : null;
       if (pause) {
         await update(id, { warned: true, ...(pause.own ? { ownPause: true } : {}), ...(pause.mixed ? { mixedPauses: (r.mixedPauses ?? 0) + 1 } : {}), blocks: [...(r.blocks ?? []), { at: Date.now(), command: cmd.slice(0, 300), why: 'family first' }] });
         return { block: true, blockReason: r.warned ? pause.reason : cfg.firstNudge ?? pause.reason };
@@ -577,7 +580,7 @@ export default {
         try { const asked = Date.now(); const latched = await set('read'); await update(id, { latched, latchAskedAt: asked, latchedAt: Date.now() }); log.info?.(`latch: run ${id} read ${what.join(', ')}; read-only at v${latched}`); }
         catch (err) { log.warn?.(`latch: run ${id}: read-only not confirmed, so ${what.join(', ')} was not read: ${err.message}`); return { block: true, blockReason: `Latch could not confirm read-only access, so it did not read ${what.join(' and ')}.` }; }
       }
-    });
+    }, { timeoutMs: SWITCH_MS });
 
     // Remember the addresses in strangers' mail, to flag any that the reply repeats.
     api.on('after_tool_call', async (e, ctx) => {
